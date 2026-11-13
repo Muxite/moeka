@@ -61,6 +61,47 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         )
 
 
+def _skip_reason(report: object) -> str:
+    longrepr = getattr(report, "longrepr", None)
+    text = longrepr[2] if isinstance(longrepr, tuple) and len(longrepr) == 3 else str(longrepr)
+    return text.removeprefix("Skipped: ").strip().splitlines()[0][:110] if text else "(no reason)"
+
+
+def pytest_terminal_summary(terminalreporter: object) -> None:
+    """Print skips grouped by reason, so a green run shows what it did not check."""
+    from collections import Counter
+
+    skipped = terminalreporter.stats.get("skipped", [])  # type: ignore[attr-defined]
+    if not skipped:
+        return
+    counts = Counter(_skip_reason(r) for r in skipped)
+    terminalreporter.section(f"skipped tests by reason ({len(skipped)} total)")  # type: ignore[attr-defined]
+    for reason, n in counts.most_common(20):
+        terminalreporter.write_line(f"{n:>5}  {reason}")  # type: ignore[attr-defined]
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Fail a full run that skips more tests than ``tests/skip_budget.txt`` allows.
+
+    Opt-in like the collection floor: ``scripts/test-docker.sh`` sets ``MOEKA_SKIP_BUDGET`` for
+    a full run only, so a subset never trips it. Skipping a test is allowed; skipping more than
+    the recorded budget without updating the file (with the reason) is not.
+    """
+    budget = os.environ.get("MOEKA_SKIP_BUDGET")
+    if not budget or hasattr(session.config, "workerinput"):  # not on xdist workers
+        return
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    skipped = len(reporter.stats.get("skipped", [])) if reporter is not None else 0
+    if skipped > int(budget):
+        if reporter is not None:
+            reporter.write_line(
+                f"SKIP BUDGET EXCEEDED: {skipped} skipped, budget {budget}. Find what newly skips "
+                "(see the list above); fix it, or raise tests/skip_budget.txt with the reason.",
+                red=True,
+            )
+        session.exitstatus = 1
+
+
 def _docker_available() -> bool:
     import shutil
     import subprocess

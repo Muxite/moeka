@@ -184,6 +184,16 @@ must be preserved. The cutover record is
 - Diagrams: mermaid only (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`); no ASCII art. Design docs use
   firm bullet points, with tables only for genuinely tabular data.
 
+## Checking a change against the owner's intent
+
+- Behaviors the owner approved are scenarios `SC-001...` in `specs/015-central-plan/scenarios.md`, proved by
+  tests tagged `@pytest.mark.fr("SC-0xx")` and by replay fixtures in `tests/replay/fixtures/` (JSON `scenario`
+  field). Report with `python scripts/scenarios.py` and `python scripts/transcript.py <fixture>`; a new behavior
+  gets a scenario and a test (a fixture when it is a whole conversation), and a scenario's wording changes only
+  with the owner.
+- `scripts/test-docker.sh --fast` runs in parallel without `slow` tests; a full run enforces
+  `tests/skip_budget.txt`. Details: `docs/operator.md`, "Developing moeka".
+
 ## Common File Locations
 
 - Config schema: `nanobot/config/schema.py`
