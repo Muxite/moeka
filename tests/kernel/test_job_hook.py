@@ -36,6 +36,7 @@ async def test_completed_run_is_working_then_done(setup):
     ]
 
 
+@pytest.mark.fr("SC-002")
 async def test_oct26_dead_turn_names_policy_wall(setup):
     """Tools ran, reads hit the workspace wall, loop ended empty: blocked by policy."""
     store, job, hook = setup
@@ -52,6 +53,20 @@ async def test_oct26_dead_turn_names_policy_wall(setup):
     assert "/mnt/arteta/stagecraft" in last.detail
 
 
+@pytest.mark.fr("SC-002")
+async def test_silence_after_a_wall_denial_is_blocked_by_policy_not_moeka(setup):
+    """Oct 26 as it really happened: a wall refused the read, then the model returned nothing."""
+    store, job, hook = setup
+    events = [{"name": "read_file", "status": "error",
+               "detail": "workspace_violation: /mnt/arteta/stagecraft/Scene.tsx"}]
+    await hook.before_run(_ctx())
+    await hook.after_run(_ctx("empty_final_response", events, ["read_file"]))
+    last = store.history(job.id)[-1]
+    assert store.get(job.id).state is JobState.BLOCKED
+    assert last.side is FailureSide.POLICY and last.cause == "workspace_violation"
+
+
+@pytest.mark.fr("SC-002")
 async def test_empty_final_response_is_outcome_unknown_with_summary(setup):
     store, job, hook = setup
     events = [{"name": "tmux", "status": "ok", "detail": ""}]
@@ -81,6 +96,7 @@ async def test_ask_user_is_needs_answer(setup):
     assert store.get(job.id).state is JobState.NEEDS_ANSWER
 
 
+@pytest.mark.fr("SC-005")
 async def test_crash_without_after_run_is_outcome_unknown(setup):
     store, job, hook = setup
     await hook.before_run(_ctx())

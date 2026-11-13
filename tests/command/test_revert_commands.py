@@ -51,6 +51,7 @@ def ctx_for(env, args=""):
                           loop=SimpleNamespace(workspace=env.state))
 
 
+@pytest.mark.fr("SC-017")
 @pytest.mark.asyncio
 async def test_stable_then_revert_restores_code_and_schedules_restart(env):
     out = await builtin.cmd_stable(ctx_for(env, "good build"))

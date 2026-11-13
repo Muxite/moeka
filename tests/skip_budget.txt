@@ -1,0 +1,12 @@
+115
+# Skip budget for a full `scripts/test-docker.sh` run (first number; enforced by tests/conftest.py).
+# Baseline 2026-11-13, Docker image without the vec extra: 10749 passed, 115 skipped, ~570 s.
+# Skips are fine; a rise is not, unless you record why here. Reasons at the baseline:
+#   32 docker is unavailable (no daemon inside the test container)
+#   28 native macOS Seatbelt; 10 requires Windows; 2 PowerShell 7; 2 Windows named pipes
+#   18 ffmpeg not installed; 10 tmux not installed
+#   10 no wonhee checkout with a .venv (host-only)
+#   20 vec extra not installed (sqlite_vec / moeka[vec]); 4 no OPENROUTER_API_KEY (live test)
+#   4 Feishu dependency; 2 timing benchmark (-m bench)
+# Known flaky: tests/kernel/test_llm_engine.py::test_complete_json_deadline_covers_all_rounds failed
+# once in the baseline and passed on rerun (timing-dependent).

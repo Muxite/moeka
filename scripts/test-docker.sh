@@ -3,10 +3,28 @@
 # Env: MOEKA_TEST_IMAGE (image tag, default moeka-test), MOEKA_TEST_TIMEOUT (seconds, default 3000).
 # Extra args replace the default command, e.g.:
 #   scripts/test-docker.sh pytest tests/agent/test_vec_store.py -v
+# --fast runs the whole suite in parallel (-n auto, like CI) and leaves out tests marked slow;
+# tests/cli/test_commands.py runs afterwards on its own because terminal width changes its output.
+#   scripts/test-docker.sh --fast
+# A full run (no arguments, or --fast) also enforces the skip budget in tests/skip_budget.txt.
 #   scripts/test-docker.sh ruff check nanobot --select F
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+MODE=""
+if [ "${1:-}" = "--fast" ]; then
+  MODE="fast"
+  shift
+fi
 IMAGE="${MOEKA_TEST_IMAGE:-moeka-test}"
+# Skip budget: the first number in tests/skip_budget.txt (comments start with #).
+BUDGET_ARGS=()
+if [ "$#" -eq 0 ] && [ -f tests/skip_budget.txt ]; then
+  BUDGET="$(grep -Eo '^[0-9]+' tests/skip_budget.txt | head -1 || true)"
+  [ -n "$BUDGET" ] && BUDGET_ARGS=(-e "MOEKA_SKIP_BUDGET=$BUDGET")
+fi
+if [ "$MODE" = "fast" ] && [ "$#" -eq 0 ]; then
+  set -- bash -c 'pytest -n auto --dist loadfile -m "not slow" --ignore=tests/cli/test_commands.py tests/ nanobot/channels/; a=$?; pytest tests/cli/test_commands.py; b=$?; [ $a -eq 0 ] && [ $b -eq 0 ]'
+fi
 # Wall-clock cap for the whole run (seconds); per-test caps live in pyproject.toml.
 LIMIT="${MOEKA_TEST_TIMEOUT:-3000}"
 NAME="moeka-test-$$"
@@ -32,6 +50,7 @@ set +e
 timeout --signal=TERM "$LIMIT" docker run --rm -t --name "$NAME" \
   --add-host example.com:203.0.113.10 \
   --add-host example.org:203.0.113.11 \
+  "${BUDGET_ARGS[@]}" \
   "$IMAGE" "$@"
 status=$?
 if [ "$status" -eq 124 ]; then

@@ -86,37 +86,24 @@ Moeka-specific deviations from upstream nanobot:
 - **Exec hardening** — on Linux, exec and script-tool children run under `setpriv --no-new-privs`; bwrap mounts
   `owner_state_masks` (`nanobot/agent/tools/sandbox.py`) last, so owner state (sessions, auth, peers,
   personality, keys, config, locks, usage db) stays hidden. The systemd units set `NoNewPrivileges`.
-- **Job record (spec 015)** — `nanobot/kernel/jobs.py` is one durable record per owner request
-  (`jobs.sqlite3` beside `sessions.db`; states heard/needs_answer/working/blocked/done/failed/outcome_unknown;
-  failed, blocked and unknown outcomes must name a side and cause). `kernel/job_hook.py` drives it from the run
-  hook and turn-hook factory; `nanobot/creative_jobs.py` feeds wonhee submissions and deliveries; `/jobs` shows
-  it. The runner stamps each appended message out of band (`StampedMessage.appended_at`) so a saved turn has real
-  timing without changing provider payloads. Details: `docs/operator.md`.
-- **Access grants (spec 015)** — `tools.file.readRoots` and `writeRoots` are separate grants (write never implied
-  by read); the same roots become the bwrap read-only/read-write binds. The floor additionally denies every
-  `.env`/`.env.*` (not templates) for read and write, and `tools.file.protectSource` (default true) blocks
-  file-tool writes into the running source tree; the bwrap sandbox re-binds that tree read-only and masks `.env`
-  files found by a bounded scan (`granted_root_masks`). An RSI harness that edits a checkout turns
-  `protectSource` off in its own config.
-- **Stable marks, `/revert` and the boot guard (spec 015)** — `scripts/selfrevert.py` (stdlib only) tags
-  `moeka-stable/<stamp>`, checks a stable tag out and records `revert-state.json`; `/stable` and `/revert` are
-  owner slash commands (no model tool) that re-exec through the `/restart` path and announce the result. The
-  guard runs from `bin/moeka.sh run` (default instance only) and reverts to the newest stable tag after three
-  unhealthy boots of one commit within ten minutes; the gateway marks a boot healthy after 60 s
-  (`nanobot/cli/selfrevert_link.py`).
-- **Notifier, dead-turn report and workers (spec 015)** — `nanobot/job_notifier.py` sends job outbox entries
-  (`job_notifications`) to the job's own chat; `kernel/job_report.py` builds the dead-turn report the loop
-  substitutes for an empty final response. `nanobot/workers/` (`WorkerManager`, drivers, bwrap wrapper) and the
-  `worker_*` tools delegate to Claude Code or Codex under an explicit backend (never a fallback), detached and
-  re-attached after restarts; `tools.workers.<backend>.enable` is off by default.
-- **Evidence rule (spec 015)** — `kernel/job_review.py:new_skill_gate` refuses Dream staging a brand-new skill
-  unless 3 completed repeats of a request exist or the owner ran `/approve-skill`;
-  `nanobot/job_review_service.py` asks the owner once per pattern during idle time.
+- **Spec 015 (operator layer)** — what moeka is for: `docs/owner-intent.md`; behavior and design detail:
+  `docs/operator.md`, `specs/015-central-plan/`. Code pointers only:
+  - Job record: `nanobot/kernel/jobs.py` (`jobs.sqlite3`), driven by `kernel/job_hook.py`; failed, blocked and
+    unknown outcomes must name a side and cause. `/jobs` shows it.
+  - Access grants: `tools.file.readRoots`/`writeRoots` are separate; the floor denies every `.env`; `protectSource`
+    (default true) blocks writes to the running source tree. An RSI harness editing a checkout turns it off.
+  - `scripts/selfrevert.py` + `nanobot/cli/selfrevert_link.py`: `/stable`, `/revert` (owner commands, no model tool)
+    and the boot guard (`bin/moeka.sh run`, default instance only).
+  - `nanobot/job_notifier.py` (messages the owner on its own), `kernel/job_report.py` (dead-turn report).
+  - `nanobot/workers/` and `worker_*` tools: Claude Code or Codex under an explicit backend, never a fallback;
+    `tools.workers.<backend>.enable`.
+  - `kernel/job_review.py:new_skill_gate` (3 completed repeats or `/approve-skill`) and `nanobot/job_review_service.py`.
 - **Gateway still on the legacy loop path** — the gateway builds `AgentLoop` through `AgentLoop.from_config` with a
   `LegacyEnvironment`, not through `moeka.Kernel`; moving it is stage 2 of `specs/003-main-consolidation/`.
 
 ## Documentation for agents
 
+`docs/owner-intent.md` is the owner's one-page statement of what moeka is for; check changes against it.
 `docs/core-map/README.md` is the authoritative, line-cited map of the kernel (agent loop, tools, prompts/skills/
 memory, config/providers/sessions) and states what a self-improvement agent may and may not change. The rest of
 `docs/` documents the gateway host and the embedding API (`python-sdk.md`, `migration-moeka-api.md`).
@@ -196,6 +183,16 @@ must be preserved. The cutover record is
 - pytest with `asyncio_mode = "auto"`. Tests mirror the `nanobot/` package structure.
 - Diagrams: mermaid only (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`); no ASCII art. Design docs use
   firm bullet points, with tables only for genuinely tabular data.
+
+## Checking a change against the owner's intent
+
+- Behaviors the owner approved are scenarios `SC-001...` in `specs/015-central-plan/scenarios.md`, proved by
+  tests tagged `@pytest.mark.fr("SC-0xx")` and by replay fixtures in `tests/replay/fixtures/` (JSON `scenario`
+  field). Report with `python scripts/scenarios.py` and `python scripts/transcript.py <fixture>`; a new behavior
+  gets a scenario and a test (a fixture when it is a whole conversation), and a scenario's wording changes only
+  with the owner.
+- `scripts/test-docker.sh --fast` runs in parallel without `slow` tests; a full run enforces
+  `tests/skip_budget.txt`. Details: `docs/operator.md`, "Developing moeka".
 
 ## Common File Locations
 

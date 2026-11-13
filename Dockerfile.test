@@ -68,7 +68,6 @@ COPY docs/deployment.md docs/multiple-instances.md docs/
 # Spec 009: the gpt-6-luna preset and key matrix (tests/providers/test_key_fingerprint.py).
 COPY docs/configuration.md docs/
 COPY schemas/ schemas/
-COPY tests/ tests/
 # webui/ itself is git-ignored here (Python tests don't need the frontend
 # source), but tests/utils/test_webui_event_projection_equivalence.py reads
 # this one fixture directly to cross-check Python/TS event-projection parity.
@@ -109,6 +108,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv run --no-sync python -m scripts.install_channel_dependencies --all-channels \
     && rm -rf /opt/venv/lib/python3.*/site-packages/tests
+
+# --- test layer: the files edited most often come last ------------------------
+# tests/ and specs/ sit after the slow channel-dependency install, so editing a test no
+# longer re-runs it. (The install must come after `uv sync`, which would otherwise remove
+# the channel packages again; neither step reads tests/.) specs/ holds the scenario list
+# that tests/test_scenarios_coverage.py checks.
+COPY tests/ tests/
+COPY specs/ specs/
 
 ENTRYPOINT ["uv", "run", "--no-sync"]
 # Match pyproject.toml's [tool.pytest.ini_options] testpaths (tests/ plus

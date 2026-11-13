@@ -116,6 +116,7 @@ def test_chained_reverts_still_reach_the_original_branch(repo, state):
 # -- boot guard ---------------------------------------------------------------------------------
 
 
+@pytest.mark.fr("SC-017")
 def test_guard_reverts_after_three_unhealthy_boots_on_one_commit(repo, state):
     sr.mark_stable(repo)
     commit(repo, "v2-crashes")
@@ -126,6 +127,7 @@ def test_guard_reverts_after_three_unhealthy_boots_on_one_commit(repo, state):
     assert (repo / "code.py").read_text() == "v1"
 
 
+@pytest.mark.fr("SC-017")
 def test_a_healthy_boot_resets_the_count(repo, state):
     sr.mark_stable(repo)
     commit(repo, "v2")

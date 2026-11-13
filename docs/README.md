@@ -17,6 +17,7 @@ Repository docs follow the current source tree and can be newer than the latest 
 | Terminals, Python, or API keys are new to you | [Beginner walkthrough](./start-without-technical-background.md) | The browser can send `Hello!` and receive a reply |
 | You are comfortable running commands | [Install and Quick Start](./quick-start.md) | `nanobot status` is healthy and the WebUI or CLI can get one reply |
 | Something already failed | [Troubleshooting](./troubleshooting.md) | You have isolated the problem to install, config, model, gateway, channel, or tool access |
+| You own this moeka and want to know what it is for | [Owner intent](./owner-intent.md), then [Operating Moeka](./operator.md) | You can say what moeka owns, what the worker owns, and how to check a change against it |
 
 The recommended first-run path is:
 

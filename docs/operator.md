@@ -2,7 +2,8 @@
 
 This page covers how Moeka works as a trustworthy operator for one person's machines and projects. It
 explains what you can see, what it may touch, and how you recover when a change goes wrong. The design
-record is [`specs/015-central-plan/spec.md`](../specs/015-central-plan/spec.md).
+record is [`specs/015-central-plan/spec.md`](../specs/015-central-plan/spec.md); what it is
+for is [owner intent](./owner-intent.md).
 
 ```mermaid
 flowchart LR
@@ -199,6 +200,39 @@ sequenceDiagram
   evidence the write is refused with the reason, and the agent is told to put the lesson in memory or improve an
   existing skill. The model cannot approve its own skill: `/approve-skill` is an owner command with no tool.
 - **Still reversible.** New skills land in `skills-pending/` until you accept them.
+
+## Developing moeka: review behavior, not code
+
+When a coding agent changes moeka, you check it against what you asked for. Three things make that a short
+read instead of a code review.
+
+```mermaid
+flowchart LR
+    Intent["owner-intent.md<br/>what moeka is for"] --> Scen["scenarios.md<br/>SC-001... Given/When/Then"]
+    Scen --> Tests["tests tagged<br/>@pytest.mark.fr"]
+    Replay["replay fixtures<br/>real failures, scripted model"] --> Tests
+    Tests --> Table["scripts/scenarios.py<br/>one table"]
+    Replay --> Trans["scripts/transcript.py<br/>the conversation"]
+    Table --> You["You read the table<br/>and a transcript"]
+    Trans --> You
+```
+
+- **Scenarios.** [`specs/015-central-plan/scenarios.md`](../specs/015-central-plan/scenarios.md) lists the
+  behaviors you approved, each with an id. `python scripts/scenarios.py` runs the tests tagged with each id
+  and prints one line per scenario (pass, FAIL or NO TEST). You approve the wording; a change to a scenario's
+  wording is a change to what moeka must do. `tests/test_scenarios_coverage.py` fails when a scenario has no
+  test.
+- **Replays.** `tests/replay/fixtures/*.json` are real failures (the Oct 26 dead turn, a slow request) played
+  through the real agent loop with a scripted model. `python scripts/transcript.py <fixture>` prints the
+  conversation with timings and the final job record, so an agent can show you what happened instead of
+  saying it works. `python scripts/capture_replay.py session.jsonl` drafts a new fixture from a real session,
+  with secrets and ids redacted; you read the draft before it is committed.
+- **Test runs.** `scripts/test-docker.sh --fast` runs the suite in parallel and leaves out tests marked
+  `slow`; the default full run is serial. A full run prints what it skipped, grouped by reason, and fails if
+  it skips more than the number in `tests/skip_budget.txt`.
+
+Delegating development to Claude Code or Codex from chat works the same way: ask for the scenario table and a
+transcript in the report, and read those before the diff.
 
 ## Limits worth knowing
 

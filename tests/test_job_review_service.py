@@ -36,6 +36,7 @@ def _repeat(store, n=3):
         store.transition(j.id, JobState.DONE)
 
 
+@pytest.mark.fr("SC-016")
 @pytest.mark.asyncio
 async def test_asks_once_in_downtime_and_never_builds_anything(store):
     _repeat(store)
@@ -48,6 +49,7 @@ async def test_asks_once_in_downtime_and_never_builds_anything(store):
     assert await r.run_once() is False  # same pattern is not asked twice
 
 
+@pytest.mark.fr("SC-016")
 @pytest.mark.asyncio
 async def test_not_while_a_job_is_active_and_not_outside_quiet_hours(store):
     _repeat(store)

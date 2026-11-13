@@ -1,0 +1,38 @@
+{
+  "name": "oct26_dead_turn",
+  "scenario": "SC-002",
+  "about": "2026-10-26: the model used tools, then returned nothing. The owner got a generic apology and could not tell who failed. Now the system reports from the job record.",
+  "channel": "telegram",
+  "chat_id": "42",
+  "owner": "look at the stagecraft scene file and tell me what is wrong",
+  "model": [
+    {
+      "tool": {
+        "name": "list_dir",
+        "arguments": {
+          "path": "."
+        }
+      }
+    },
+    {
+      "say": ""
+    },
+    {
+      "say": ""
+    },
+    {
+      "say": ""
+    }
+  ],
+  "expect": {
+    "final_excludes": [
+      "couldn't produce a final answer"
+    ],
+    "final_contains": [
+      "job"
+    ],
+    "job_state": "outcome_unknown",
+    "failure_side": "moeka",
+    "failure_cause": "empty_final_response"
+  }
+}
