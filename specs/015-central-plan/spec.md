@@ -5,6 +5,9 @@ including a reconstruction of `telegram:8389948559` seq 168 to 209 (2026-10-26).
 
 ## Intent
 
+The owner's short statement of what moeka is for is [docs/owner-intent.md](../../docs/owner-intent.md); this
+spec is the design that serves it, and [scenarios.md](./scenarios.md) is its checkable form.
+
 Make moeka a good agent kernel plus a set of highly integratable tools and wrappers, and stop adding
 per-feature exceptions. The niche: **a trustworthy operator for one person's machines and projects**. It is
 not the best coder. It adapts to its roles by trial and failure or by being told strategies, remembers and

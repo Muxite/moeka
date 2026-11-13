@@ -2,7 +2,8 @@
 
 This page covers how Moeka works as a trustworthy operator for one person's machines and projects. It
 explains what you can see, what it may touch, and how you recover when a change goes wrong. The design
-record is [`specs/015-central-plan/spec.md`](../specs/015-central-plan/spec.md).
+record is [`specs/015-central-plan/spec.md`](../specs/015-central-plan/spec.md); what it is
+for is [owner intent](./owner-intent.md).
 
 ```mermaid
 flowchart LR

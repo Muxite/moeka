@@ -19,7 +19,7 @@ Moeka is the one assistant you keep talking to. It remembers what you want, brie
 
 ## What Moeka is
 
-Moeka is a **relationship layer**. You talk to one familiar assistant. It holds the context, chooses whom to ask, and keeps track of outstanding work. The coding agent figures out how to do the work.
+Moeka is a **relationship layer** (the owner's own statement is in [owner intent](./docs/owner-intent.md)). You talk to one familiar assistant. It holds the context, chooses whom to ask, and keeps track of outstanding work. The coding agent figures out how to do the work.
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ flowchart LR
 | Bringing questions back to you | A reviewable result |
 
 - **Intent comes first.** Moeka forwards your request faithfully with the constraints you gave it. When it is unsure, it hands the worker the question, not an invented plan.
-- **Moeka watches and tells you.** The target is: acknowledge your request, ask when unsure, answer status on request, and message you on its own when work finishes or fails. Every request already gets one durable job record (`/jobs`), and a failure names which side broke and why. The proactive finish message is not built yet.
+- **Moeka watches and tells you.** The target is: acknowledge your request, ask when unsure, answer status on request, and message you on its own when work finishes or fails. Every request gets one durable job record (`/jobs`), a failure names which side broke and why, and moeka sends the finish, failure or question message on its own.
 - **Reports are not proof.** When all Moeka has is a worker's report, it says "Codex reports that…" and keeps the commit or artifact reference. Merging, deploying and other consequential changes stay yours to approve.
 - **Workers keep their own limits.** A stronger agent does not silently get broader access than the task needs. Moeka's file wall has separate read and write grants, `.env` files stay unreadable, and Moeka cannot rewrite its own source.
 - **You can always roll it back.** `/stable` marks a known-good version. `/revert` returns to it, and a boot guard does so on its own after repeated failed starts.
