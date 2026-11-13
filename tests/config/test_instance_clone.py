@@ -1,10 +1,24 @@
 import json
+import shutil
+import tempfile
 from pathlib import Path
+
+import pytest
 
 from nanobot.config.instances import clone_instance, create_instance, instance_uuid
 
 
-def test_clone_keeps_portable_setup_without_identity_state_or_credentials(tmp_path):
+@pytest.fixture
+def short_tmp():
+    """A short base path: an instance's unix socket path is limited to 108 bytes, and pytest-xdist
+    adds a ``popen-gwN/`` level to ``tmp_path`` that pushed this test over the limit under -n auto."""
+    path = Path(tempfile.mkdtemp(prefix="mk", dir="/tmp"))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def test_clone_keeps_portable_setup_without_identity_state_or_credentials(short_tmp):
+    tmp_path = short_tmp
     template = Path(__file__).resolve().parents[2] / 'templates/workspace'
     source = tmp_path / 'home/.moeka-source'
     create_instance('source', template=template, workspace=source, home=tmp_path/'home')
