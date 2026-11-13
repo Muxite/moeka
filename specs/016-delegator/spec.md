@@ -1,6 +1,7 @@
 # 016 Delegator: moeka as the owner's delegator, with a ledger, advisors and isolated delegates
 
-Status: DESIGN for owner review (2026-11-13). Nothing here is built. It extends
+Status: DESIGN, owner confirmed the intent and the direction (2026-11-13), revised the same day for native-first
+simplification, multiple container instances and crash hardening. Nothing here is built. It extends
 [015](../015-central-plan/spec.md) and answers to [owner intent](../../docs/owner-intent.md).
 
 ## 1. Intent (the owner's words, condensed; this section outranks everything below)
@@ -10,7 +11,12 @@ Status: DESIGN for owner review (2026-11-13). Nothing here is built. It extends
 - The owner tells moeka which subscriptions it may use and what plan each is on. Answers come from those
   subscriptions, so far fewer tokens go through OpenRouter.
 - The owner authenticates a Codex (or Claude) session once. Moeka injects that auth automatically later.
-- Moeka defaults to `gpt-oss:20b`.
+- `gpt-oss:20b` is moeka's main brain.
+- **Native's feature set is the goal.** Native keeps every feature and becomes simple and light. Containers are
+  a way to deliver that same feature set where it deploys better, never a reduced version of it.
+- The container image can be saved. Starting a second container from it gives a second, separate moeka with
+  different abilities, while both call the same model.
+- Containers are hardened so they survive sudden crashes.
 - Moeka has top-tier memory, tracks tasks very well, and stays very flexible. Its own tools stay capable.
 - Setup is simpler. Moeka is containerized where possible and changes the host as little as possible.
 - A **delegate**: an agent that sits in a Discord server with a few trusted people, takes questions, does bounded
@@ -117,43 +123,80 @@ and a monthly cost ceiling if API-billed.
 - **Intent travels.** Every advisor brief is built from the task's verbatim owner text plus constraints, never
   from a paraphrase (see 3.5).
 
-### 3.3 The brain: `gpt-oss:20b` local, with measured limits
+### 3.3 The brain: `gpt-oss:20b`, with the weaknesses handled in moeka
 
-- Make `gpu` the default preset with usable limits (context 64K or what the GPU allows, max tokens 8K),
-  `luna` remains the automatic fallback exactly as today.
-- Do not trust it blindly: the dev-loop replay fixtures and scenarios are the measuring stick. Add a "brain
-  eval" run (`scripts/brain_eval.py`) that plays every replay fixture and a set of delegation prompts against
-  a chosen model and prints pass/fail per scenario. The default switch ships with its first report attached.
-- Where it fails (refusals, malformed tool calls), the fix is in moeka (stricter tool schemas, a retry on
-  refusal-to-act, escalation to an advisor), not a bigger default model.
+- `gpt-oss:20b` is the main brain (owner decision). Make `gpu` the default preset with usable limits (context 64K
+  or what the GPU allows, max tokens 8K); `luna` stays the automatic fallback exactly as today.
+- Its weak points are known: occasional bare refusals and tool-call mistakes. They are fixed in moeka, not by
+  swapping the model: strict tool schemas, one retry when a turn refuses to act, and escalation to an advisor
+  when the task needs a smarter model. This is what "not smart, but wicked smart advisors on call" means in code.
+- The dev-loop replay fixtures and scenarios are the measuring stick. `scripts/brain_eval.py` plays every replay
+  fixture and a set of delegation prompts against a chosen model and prints pass or fail per scenario. The
+  default switch ships with its first report, and each later failure becomes a new fixture.
 
-### 3.4 Deployment: one container, the container is the sandbox
+### 3.4 Deployment: one config contract, two supervisors
+
+The owner's rule: **native's feature set is the goal.** Every capability native has today is a requirement for
+moeka, and a container is only a different way to run it. So the design is one feature set, one instance
+definition, two supervisors. Where a container cannot deliver a native feature, that is a gap to close or a
+documented reason to run that instance natively, not a quiet loss.
 
 Alternatives:
-- **A. Host-native (today).** Most capable (git checkout, `/revert`, bwrap, tmux), most host changes (venv,
-  uv, systemd unit, linger, a repo at a fixed path).
-- **B. One container for everything, workers inside it, host mounts only chosen projects.**
-- **C. Control container plus sibling containers per worker via the Docker socket.** Gives per-job isolation.
-  Loses: the socket is root on the host, which is the opposite of the goal.
-- **D. Rootless podman or a VM.** Better isolation; fewer people have it.
+- **A. Native only, simplified.** Keeps every feature. Still ties the machine to a repo path, a venv and a
+  systemd unit, and cannot be copied to another machine as one object.
+- **B. Container only.** Portable and tidy. Loses the git-based rollback and direct host access, and making
+  moeka edit its own source becomes awkward.
+- **C. Docker-socket sibling containers.** Rejected: the socket is root on the host.
+- **D. Both, sharing one instance format and one setup wizard.**
 
-**Chosen: B for the default, A kept as the "development mode"**:
-- One image: gateway, brain client, memory, job store, notifier, WebUI, plus pinned `claude` and `codex` CLIs
-  and git. Workers run in the same container as child processes. The container boundary replaces bwrap; the
-  owner decides what the container can see by choosing mounts (each project folder at the same path, read-write
-  or read-only). Inside the container the exec and worker sandbox default to off with the mounts as the wall.
-- Host changes shrink to: Docker, one compose file, one state volume, the project mounts the owner picks, and
-  (only for the local brain) the NVIDIA container toolkit or an Ollama they already run. No systemd, venv,
-  uv or linger. `restart: unless-stopped` is the supervisor.
-- Rollback becomes image-based: `/stable` records the running image digest, `/revert` and the guard re-run the
-  last stable digest through a tiny host helper (one shell script the setup installs, or a compose profile).
-  Moeka editing its own source stays a host-mode workflow done by workers on a checkout, then a new image.
-- First run is a wizard (in the WebUI and as chat): LLM brain (local Ollama, or an OpenRouter key), channels
-  (paste a Telegram token), advisors (pick subscriptions, plan, log in), project folders. It ends with a real
-  model reply and a real worker "hello" check, then prints what it changed (nothing outside the volume and
-  the compose file).
-- Known gap to verify first: a `claude`/`codex` login inside a container, plus Codex's device-code flow when
-  the account has not enabled it. The fallback is the browser-callback flow forwarded through the WebUI.
+**Chosen: D.**
+- **One instance** = a state directory (config, keys, memory, sessions, job and task stores, login directories)
+  plus a **profile** (section 3.8). The same directory runs natively or in a container, and
+  `moeka.sh export/import` already moves a native one as a tarball.
+- **One setup command**, `moeka setup`, builds that instance in either mode: pick the brain, paste a channel
+  token, declare advisors and plans, log in, choose project folders, finish with a real model reply and a real
+  worker "hello". It prints everything it changed. This is the paste-a-key harness that is designed but never
+  built.
+- **Parity table.** Each native feature and how the container delivers it. A row marked "gap" is work, not a
+  decision to drop the feature.
+
+  | Native feature | In a container |
+  |---|---|
+  | Git checkout, `/stable`, `/revert`, boot guard | Same commands through the release backend: image digests and the crash-loop stop (3.9) |
+  | bwrap exec and worker sandbox, `.env` masks, source protection | The container wall plus read-only root and chosen mounts; bwrap inside is optional where user namespaces are allowed (gap: verify, 3.4 risks) |
+  | Direct project access at real paths | Bind mounts at the same paths, read-write or read-only per project |
+  | Workers (`claude`, `codex`) and their logins | Pinned programs in the image, login directories on the state volume |
+  | tmux tool, ffmpeg, wonhee bridge | Installed in the image; wonhee is a mounted tree or a second instance (gap: bridge reads a live checkout) |
+  | Moeka editing and improving its own source | A worker edits a checkout mounted into a dev instance; a new image is built from it (gap: needs the dev-instance recipe) |
+  | systemd supervision, linger, `moeka.sh` commands | Restart policy and healthcheck; the same `moeka` commands run inside the container |
+  | Multiple named instances with disjoint ports | Profiles and one network (3.8) |
+
+  A test enforces the table: each row has a scenario that runs in both modes, and a new native feature
+  without a container answer fails the build.
+- **Native made light.** What makes native heavy today, and the fix:
+  - The `vec` extra pulls CUDA torch (several GB). `VecStore` already accepts an injected `Embedder`; add an
+    Ollama-backed embedder so the same local server that runs the brain also embeds, and drop torch from the
+    default install. (To verify: embedding quality and speed on moeka's own memory data.)
+  - The unit file hard-codes `%h/projects/moeka`; render it with the real path.
+  - `keys.env` is only read by the shell script; make Python read it so `nanobot gateway` works the same way
+    anywhere.
+  - `uv` bootstrap and the interactive menu go away; `moeka setup` replaces them. The only `sudo` left is
+    the optional linger setting, which setup explains and the owner may decline.
+  - Result: git clone, one command, no CUDA stack, no menu. Native keeps bwrap, tmux, the git rollback and
+    direct project access.
+- **Container mode.** One image, which holds the gateway, memory, notifier, WebUI, pinned `claude` and `codex`
+  programs and git. The owner chooses what it can see by mounting project folders at the same paths. The
+  container boundary replaces bwrap there, so the exec and worker sandboxes default to off with the mounts as
+  the wall. Host changes: Docker, a compose file, a state volume, the chosen mounts.
+- **Rollback behind one interface.** `/stable` and `/revert` call a release backend: in native mode it tags
+  and checks out git (today's code); in container mode it records and re-runs an image digest. The owner types
+  the same commands either way.
+- **Saving the image.** `docker save` (or a registry) produces one file holding the exact moeka, CLIs and
+  dependencies. `docker load` plus the exported state volume reproduces an instance on another machine. Pin
+  the image by digest in compose so an update never happens by accident.
+- Known gaps to verify first: bwrap inside the container (user namespaces), the wonhee bridge, and a vendor login inside a container, and Codex's device-code flow when the account
+  has not enabled it. Fallback: a browser-callback flow forwarded through the WebUI, or logging in once on the
+  host and mounting the login directory.
 
 ### 3.5 Memory and tasks: one ledger, owned by moeka, measured on its own data
 
@@ -195,7 +238,7 @@ Alternatives:
   model endpoint and Discord.**
 
 **Chosen: D.**
-- The delegate is the same codebase started with a `delegate` profile: tool allowlist (recall, search,
+- The delegate is the same image started with the `delegate` profile (section 3.8): tool allowlist (recall, search,
   retrieval, web fetch if the owner enables it, a scratch directory), no exec, no session tools, no goal or
   peer-send tools, no advisors by default. Its brain is its own cheap model with its own budget cap
   (`SharedCapBudget` budget id) and per-user rate limits.
@@ -221,11 +264,60 @@ Alternatives:
 Nothing above removes a tool from the main agent. New power is added (advisors, ledger, recall) and the walls
 move to where the delegate lives. The main container's walls are its mounts and the 015 floor.
 
+### 3.8 Instances and profiles: many moekas, one image, one model
+
+Starting a second container from the same image gives a second, separate moeka. What makes it different is its
+**profile**, a named set of abilities written as data:
+- tool allowlist and denylist, advisors it may call (usually none for a delegate), channels and their tokens,
+  mounts and write roots, memory visibility (what it may read from published scopes), per-instance budget cap
+  and rate limits, and its model preset.
+- Shipped profiles: `main` (everything the owner has today), `delegate` (recall and search only), and
+  `worker-host` (no chat channel, runs advisor jobs for another instance) as an option.
+- An instance is the triple (profile, state volume, secrets). Two instances share nothing unless the handoff
+  gate (section 3.6) moves something between them. Both may call the same model endpoint.
+
+Sharing one model across instances:
+- The repo already has the pattern: `compose.inference.yaml` runs one Ollama container on a private
+  `moeka-inference` network, and moeka containers join that network. Keep it. Ollama has no login, so only moeka
+  containers sit on that network, and a delegate gets the model endpoint and nothing else on the host.
+- One GPU means one queue. The main brain must not be starved by the delegate: per-instance concurrency and
+  rate caps (the shared-budget code covers cost; add a concurrency limit for local inference), main gets
+  priority, and Ollama's parallel setting is set for the number of instances.
+- Native and containers can share the same endpoint too (`host.docker.internal` is already in compose).
+
+### 3.9 Crash survival: the hardening is in the code; the container adds the supervisor
+
+A sudden crash means a killed process, an out-of-memory kill, a power loss, or the container being stopped
+without warning. Most protection is code that native mode gets too:
+- **Durable stores.** Every store (sessions, jobs, tasks, memory, handoff, usage) uses WAL. A killed process is
+  already safe under WAL; losing power needs `synchronous=FULL` on the stores whose loss hurts (jobs, tasks,
+  memory, handoff, sessions). Today several stores leave this at the default and the shared budget uses NORMAL.
+  Set it explicitly and test it.
+- **Atomic file writes** for config, state markers and the rendered views, written to a temp file, fsynced and
+  renamed. Several modules already do this; make it one helper and the only way.
+- **Startup self-check.** On boot, run a quick integrity check on each store, take a snapshot with SQLite's
+  backup API on a schedule, and on a failed check restore the last good snapshot and tell the owner.
+- **Re-attach, never assume.** Jobs and notifications already reconcile after restarts (015). Extend that to
+  every long-running thing: tasks keep `next_check`, handoffs keep their delivery state, workers are matched by
+  recorded process identity. In a container the workers die with it, so the record says "worker lost, outcome
+  unknown" and the vendor session id lets the next start resume it.
+- **Graceful stop.** On SIGTERM flush the stores, mark in-flight jobs, and exit inside the stop timeout. On
+  SIGKILL none of that runs, which is why the stores must already be safe without it.
+- **Container supervision.** A real init process (reaps children, forwards signals), a healthcheck that checks
+  the model reply path and the stores (not just that the port is open), `restart: unless-stopped` with
+  backoff, a read-only root filesystem with a tmpfs for scratch, the state volume as the only writable place,
+  memory and pid limits, `cap_drop: ALL` and `no-new-privileges`. A crash loop stops restarting and tells the
+  owner, and image-based `/revert` brings back the last stable digest. Native uses the systemd unit it already
+  has (`Restart=on-failure` with backoff) and the boot guard.
+- **Test it by crashing it.** A test kills the process with SIGKILL at random points in a replay fixture (mid
+  job, mid notification, mid write) and checks that the stores open, no notification is sent twice, and the
+  job record shows the truth after restart.
+
 ## 4. Whole picture
 
 ```mermaid
 flowchart LR
-    Owner["Owner<br/>Telegram · WebUI · CLI"] <--> Brain["MOEKA brain<br/>gpt-oss:20b local<br/>luna as fallback"]
+    Owner["Owner<br/>Telegram · WebUI · CLI"] <--> Brain["MOEKA main<br/>profile: main<br/>gpt-oss:20b · luna fallback"]
     Brain <--> Ledger["Ledger<br/>tasks · memory records<br/>job events · usage"]
     Brain --> Roster["Advisor roster<br/>plan · headroom · rules"]
     Roster --> Claude["claude CLI<br/>owner login dir"]
@@ -233,7 +325,10 @@ flowchart LR
     Claude --> Projects["Mounted projects"]
     Codex --> Projects
     Brain <-->|"typed handoff<br/>one-way by default"| Gate["Handoff gate<br/>envelope · audit · approval"]
-    Gate <--> Delegate["DELEGATE container<br/>own bot token · own memory<br/>recall + search only"]
+    Gate <--> Delegate["MOEKA delegate<br/>profile: delegate · own volume<br/>own bot token · recall + search"]
+    Model["Ollama gpt-oss:20b<br/>private inference network"]
+    Brain --> Model
+    Delegate --> Model
     Delegate <--> Discord["Discord server<br/>trusted people"]
 ```
 
@@ -241,21 +336,26 @@ flowchart LR
 
 0. **Brain default.** `gpu` preset with real limits, `brain_eval` over the replay fixtures, report attached.
    Exit: eval report exists; owner approves the default.
-1. **Advisor roster and ledger.** Persist subscription utilization, declared plans, headroom preflight,
-   `moeka login`, login-lapse messages, honest savings rows. Exit: a Codex and a Claude job run from a logged-in
-   directory the main agent cannot read; a refused job names the advisor and cause.
-2. **Task ledger.** `tasks` table, views replacing goal/heartbeat/cron representations, `/tasks`, intent check on
-   reports. Exit: a task survives a restart and three sessions and resurfaces on its own.
-3. **Memory records and recall.** Typed temporal records, `recall` tool, Dream with verification, own memory
+1. **Crash hardening and light native.** Section 3.9 code (durability settings, atomic-write helper, startup
+   self-check, snapshots, kill-test) and the native lightening in 3.4 (Ollama embedder, rendered unit,
+   Python reads `keys.env`, `moeka setup`). Exit: the kill-test passes against every store; a fresh native
+   install reaches a real reply with no CUDA packages and no menu.
+2. **Advisor roster and ledger.** Persist subscription utilization, declared plans, headroom preflight,
+   `moeka login`, login-lapse messages, honest savings rows. Exit: a Codex and a Claude job run from a
+   logged-in directory the main agent cannot read; a refused job names the advisor and cause.
+3. **Task ledger.** `tasks` table, views replacing goal/heartbeat/cron representations, `/tasks`, intent check
+   on reports. Exit: a task survives a restart and three sessions and resurfaces on its own.
+4. **Memory records and recall.** Typed temporal records, `recall` tool, Dream with verification, own memory
    eval. Exit: eval beats today's lexical baseline on temporal and contradiction questions.
-4. **Container-first setup.** Image with CLIs and git, wizard, image-based `/stable` and `/revert`, mounts model.
-   Exit: a fresh machine with Docker reaches a real reply and a real worker hello in under ten minutes, touching
-   nothing outside the volume and compose file.
-5. **Delegate.** Profile, handoff gate and envelope, per-user principals, Discord tiers, delegate memory.
-   Exit: the delegate cannot read any owner path, secret or session (tested from inside it), a `request`
-   becomes a proposal and never runs, and every transfer is queryable.
+5. **Container mode, profiles and the release backend.** Image with CLIs and git, hardened compose, profiles
+   as data, image-digest `/stable` and `/revert`, `docker save` round trip. Exit: two instances from one saved
+   image run with different profiles against one model, each unable to see the other's state.
+6. **Delegate.** The `delegate` profile, handoff gate and envelope, per-user principals, Discord tiers,
+   delegate memory. Exit: the delegate cannot read any owner path, secret or session (tested from inside it),
+   a `request` becomes a proposal and never runs, and every transfer is queryable.
 
-Steps 1 and 2 first: they deliver the delegator promise and everything later depends on the ledger.
+Steps 1 to 3 come first. Hardening and the light native install protect everything built on top, and the
+advisor roster and task ledger deliver the delegator promise. The container and the delegate come after.
 
 ## 6. Candidate scenarios (owner approves wording; ids continue 015)
 
@@ -276,15 +376,31 @@ Steps 1 and 2 first: they deliver the delegator promise and everything later dep
   never executes.
 - **SC-028** Given I publish a document to the delegate, it can answer from it, and I can list everything it
   has ever been given.
-- **SC-029** Given a fresh machine with only Docker, setup ends with a real reply and a real worker check and
-  lists everything it changed.
+- **SC-029** Given a fresh machine (native or Docker), `moeka setup` ends with a real reply and a real worker
+  check and lists everything it changed.
+- **SC-030** Given moeka is killed without warning in the middle of a job, when it starts again, every store
+  opens, no notification is sent twice, and the job record says what is known and what is not.
+- **SC-031** Given two containers from one saved image with different profiles, when both use the same model,
+  neither can read the other's memory, keys or sessions, and the delegate cannot starve the main brain.
+- **SC-032** Given I save the image and export an instance, when I load them on another machine, that moeka
+  comes up with the same memory and tasks and asks me only to log in to vendors again.
+- **SC-034** Given any native feature, when I run the same instance in a container, the feature works or the
+  setup tells me exactly which one does not and why.
+- **SC-033** Given a native install, when I run setup, it installs no CUDA packages and needs no menu, and
+  `/stable` and `/revert` still work the way they do today.
 
 ## 7. Risks and what would change the plan
 
 - **Vendor terms.** If either vendor forbids even official-CLI automation on a subscription, advisors for that
   vendor become API-key only. The roster already models that; the preflight reads the owner's declared mode.
-- **gpt-oss:20b as brain.** If the eval shows it cannot hold a task over many turns, the brain moves to a
-  small hosted model and gpt-oss becomes the delegate's brain. The design does not depend on this choice.
+- **gpt-oss:20b as the only brain.** The owner decided it is the main brain. If the eval shows it cannot hold a
+  task over many turns, the fix is more structure in moeka (shorter turns, the task ledger as the memory,
+  earlier escalation to an advisor), and the report says which scenarios drove it. `luna` remains the
+  fallback.
+- **One GPU, several instances.** Concurrent chats slow the main brain. Caps and priority are in the design; the
+  real numbers need measuring on the owner's GPU.
+- **Ollama embeddings replacing torch.** Retrieval quality may differ from the current embedder. The memory
+  eval decides; the torch path stays as an opt-in extra.
 - **Container login.** If vendor logins cannot complete headless, the wizard uses a port-forwarded browser
   callback; worst case, the owner logs in once on the host and mounts the login directory.
 - **Docker as the only host requirement.** GPU inference needs the NVIDIA toolkit on the host; offering a
