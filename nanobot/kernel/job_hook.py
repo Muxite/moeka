@@ -147,6 +147,10 @@ class JobHook(AgentHook):
                 JobState.FAILED, side=_side_for_tool(name),
                 cause=f"{name}:{code}" if code else f"tool_error:{name}", detail=summary,
             )
+        elif stop == "empty_final_response" and denial:
+            # Oct 26: the model went silent after a wall refused it. The wall is the cause.
+            cause, detail = denial
+            self._set(JobState.BLOCKED, side=FailureSide.POLICY, cause=cause, detail=detail)
         elif stop == "empty_final_response":
             self._set(
                 JobState.OUTCOME_UNKNOWN, side=FailureSide.MOEKA, cause="empty_final_response",

@@ -1,0 +1,24 @@
+{
+  "name": "slow_request_is_acknowledged",
+  "scenario": "SC-001",
+  "about": "A request that takes a while gets one short 'heard' message before the answer, then the answer.",
+  "channel": "telegram",
+  "chat_id": "42",
+  "ack_after_s": 0.05,
+  "owner": "run the nightly export and tell me the row count",
+  "model": [
+    {
+      "delay_s": 0.3,
+      "say": "The nightly export finished: 1,204 rows."
+    }
+  ],
+  "expect": {
+    "outbound_contains": [
+      "Heard"
+    ],
+    "final_contains": [
+      "1,204 rows"
+    ],
+    "job_state": "done"
+  }
+}

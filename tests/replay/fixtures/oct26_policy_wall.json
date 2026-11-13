@@ -1,0 +1,95 @@
+{
+  "name": "oct26_policy_wall",
+  "scenario": "SC-002",
+  "about": "2026-10-26: the model kept reading outside the workspace wall and was refused each time until the turn was stopped. The report must name policy as the side and the denied path, not apologise generically.",
+  "channel": "telegram",
+  "chat_id": "42",
+  "owner": "read /etc/hostname and tell me why the render is blank",
+  "model": [
+    {
+      "tool": {
+        "id": "call0",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "tool": {
+        "id": "call1",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "tool": {
+        "id": "call2",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "tool": {
+        "id": "call3",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "tool": {
+        "id": "call4",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "tool": {
+        "id": "call5",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "tool": {
+        "id": "call6",
+        "name": "read_file",
+        "arguments": {
+          "path": "/etc/hostname"
+        }
+      }
+    },
+    {
+      "say": ""
+    },
+    {
+      "say": ""
+    },
+    {
+      "say": ""
+    }
+  ],
+  "expect": {
+    "final_excludes": [
+      "couldn't produce a final answer"
+    ],
+    "final_contains": [
+      "policy",
+      "/etc/hostname"
+    ],
+    "job_state": "blocked",
+    "failure_side": "policy",
+    "failure_cause": "workspace_violation"
+  },
+  "restrict_to_workspace": true
+}

@@ -1,0 +1,20 @@
+{
+  "name": "quick_request_is_not_acknowledged",
+  "scenario": "SC-001",
+  "about": "An instant answer needs no 'heard' message.",
+  "channel": "telegram",
+  "chat_id": "42",
+  "ack_after_s": 5,
+  "owner": "what day is it",
+  "model": [
+    {
+      "say": "It is Friday."
+    }
+  ],
+  "expect": {
+    "final_contains": [
+      "Friday"
+    ],
+    "job_state": "done"
+  }
+}

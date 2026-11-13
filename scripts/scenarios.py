@@ -12,6 +12,7 @@ tests/ for ``@pytest.mark.fr("SC-0xx")``. Stdlib only, so the scan itself never 
 from __future__ import annotations
 
 import ast
+import json
 import re
 import subprocess
 import sys
@@ -55,6 +56,10 @@ def tagged_tests() -> dict[str, list[str]]:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for sid in _fr_ids(node):
                     found.setdefault(sid, []).append(f"{rel.as_posix()}::{node.name}")
+    for fx in sorted((REPO / "tests" / "replay" / "fixtures").glob("*.json")):
+        sid = json.loads(fx.read_text(encoding="utf-8")).get("scenario")
+        if sid:
+            found.setdefault(sid, []).append(f"tests/replay/test_replays.py::test_replay[{fx.stem}]")
     return found
 
 
