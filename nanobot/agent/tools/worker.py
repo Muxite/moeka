@@ -89,9 +89,17 @@ class WorkerStartTool(_WorkerTool):
             parent = next((j for j in reversed(self._m.store.active(session_key=key))
                            if j.role == "" and j.route), None)
             route = parent.route if parent else (rc.channel, str(rc.chat_id), "")
+        from nanobot.workers.brief import compose_brief
+
+        owner_text = ""
+        if rc:
+            owner_job = next((j for j in reversed(self._m.store.active(session_key=key))
+                              if j.role == ""), None)
+            owner_text = owner_job.request_text if owner_job else ""
         try:
             job = await self._m.start(
-                backend=backend, workspace=workspace, request=request, context=context,
+                backend=backend, workspace=workspace,
+                request=compose_brief(request, owner_text=owner_text), context=context,
                 session_key=key, route=route,
             )
         except WorkerError as exc:
