@@ -10,7 +10,7 @@ Fixture shape::
      "owner": "what the owner types",
      "ack_after_s": 0.05, "restrict_to_workspace": false,
      "model": [ {"delay_s": 0.2, "say": "..."},                 # a reply
-                {"tool": {"name": "read_file", "arguments": {}}}, # a tool call
+                {"tool": {"name": "read_file", "arguments": {}}}, # a tool call ("tools": [..] for several)
                 {"say": ""} ],                                    # an empty reply
      "expect": {"final_contains": [], "final_excludes": [], "outbound_contains": [],
                 "job_state": "outcome_unknown", "failure_side": "moeka", "failure_cause": "..."}}
@@ -74,11 +74,13 @@ def _script(items: list[dict[str, Any]], lines: list[Line], t0: float):
         if item.get("delay_s"):
             await asyncio.sleep(float(item["delay_s"]))
         calls = []
-        if "tool" in item:
-            t = item["tool"]
-            calls = [ToolCallRequest(id=t.get("id", "call1"), name=t["name"], arguments=t["arguments"])]
+        wanted = [item["tool"]] if "tool" in item else list(item.get("tools", []))
+        for n, t in enumerate(wanted):
+            calls.append(
+                ToolCallRequest(id=t.get("id", f"call{n + 1}"), name=t["name"], arguments=t["arguments"])
+            )
             lines.append(Line(time.monotonic() - t0, "model", f"calls {t['name']}({t['arguments']})"))
-        else:
+        if not wanted:
             lines.append(Line(time.monotonic() - t0, "model", repr(item.get("say", ""))))
         return LLMResponse(content=item.get("say", ""), tool_calls=calls)
 
@@ -128,6 +130,16 @@ async def run_fixture(fixture: dict[str, Any], workdir: Path) -> ReplayResult:
 
     channel, chat_id = fixture.get("channel", "telegram"), str(fixture.get("chat_id", "42"))
     lines.append(Line(0.0, "owner", fixture["owner"]))
+    outbound: list[str] = []
+
+    async def pump() -> None:
+        """Timestamp every outbound message as the bus delivers it, like a channel would."""
+        while True:
+            msg = await loop.bus.consume_outbound()
+            outbound.append(msg.content or "")
+            lines.append(Line(time.monotonic() - t0, "moeka", msg.content or ""))
+
+    pump_task = asyncio.create_task(pump())
     try:
         reply = await loop._process_message(
             InboundMessage(
@@ -135,17 +147,14 @@ async def run_fixture(fixture: dict[str, Any], workdir: Path) -> ReplayResult:
             )
         )
         final = (reply.content if reply else "") or ""
-        outbound: list[str] = []
-        while loop.bus.outbound_size:
-            msg = loop.bus.outbound.get_nowait()
-            outbound.append(msg.content or "")
-            lines.append(Line(time.monotonic() - t0, "moeka", msg.content or ""))
+        await asyncio.sleep(0.01)  # let the pump see anything published just before the end
         lines.append(Line(time.monotonic() - t0, "moeka", final))
         key = f"{channel}:{chat_id}"
         job = loop.job_store.latest_for_session(key)
         history = loop.job_store.history(job.id) if job else []
     finally:
-        await loop.close_mcp() if hasattr(loop, "close_mcp") else None
+        pump_task.cancel()
+        await asyncio.gather(pump_task, return_exceptions=True)
     lines.sort(key=lambda ln: ln.at)
     return ReplayResult(fixture, final, outbound, job, history, lines)
 
