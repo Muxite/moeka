@@ -49,6 +49,7 @@ def test_wrap_command_orders_masks_after_the_write_bind(tmp_path):
     assert parts.index("--bind-try") < parts.index(str(rw / ".env"))
 
 
+@pytest.mark.fr("SC-009")
 @pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
 def test_real_bwrap_hides_dotenv_and_blocks_source_writes(tmp_path):
     ws = tmp_path / "ws"

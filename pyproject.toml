@@ -279,6 +279,10 @@ timeout_method = "thread"
 markers = [
     "docker: needs a working docker daemon (skipped when docker is unavailable)",
     "bench: timing benchmark; skipped unless selected with -m bench",
+    "slow: long-running test; left out of `scripts/test-docker.sh --fast`",
+    "network: needs real network access",
+    "integration: drives real external binaries or services",
+    "fr(*ids): scenario or requirement ids (SC-/FR-) this test proves; see specs/015-central-plan/scenarios.md",
 ]
 
 [tool.coverage.run]

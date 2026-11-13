@@ -19,6 +19,7 @@ def store(tmp_path):
     s.close()
 
 
+@pytest.mark.fr("SC-002")
 def test_dead_turn_report_names_side_cause_and_does_not_guess(store):
     job = store.open_job(session_key="telegram:1", request_text="render the video")
     store.transition(job.id, JobState.WORKING)
@@ -50,6 +51,7 @@ def test_worker_side_is_named(store):
     assert "the worker agent" in format_job_notice(store.get(job.id), store.history(job.id))
 
 
+@pytest.mark.fr("SC-001")
 def test_ack_mentions_the_job(store):
     job = store.open_job(session_key="s", request_text="x")
     assert job.id in format_ack(job)
@@ -68,6 +70,7 @@ def test_factory_records_the_route_with_topic(store):
     assert job.route == ("telegram", "9", "4")
 
 
+@pytest.mark.fr("SC-001")
 @pytest.mark.asyncio
 async def test_ack_fires_only_when_the_run_is_slow(store):
     sent: list[str] = []
@@ -89,6 +92,7 @@ async def test_ack_fires_only_when_the_run_is_slow(store):
     assert sent == [slow.job_id]
 
 
+@pytest.mark.fr("SC-001")
 @pytest.mark.asyncio
 async def test_failing_ack_never_breaks_the_run(store):
     async def ack(turn, job):
@@ -115,6 +119,7 @@ def _fake_turn(store, stop_reason, final, kind=None, ephemeral=False):
     return AgentLoop._dead_turn_report(loop, turn)
 
 
+@pytest.mark.fr("SC-002")
 def test_loop_replaces_the_generic_empty_message_with_a_record_report(store):
     job = store.open_job(session_key="telegram:9", request_text="make the cover")
     store.transition(

@@ -34,6 +34,7 @@ def test_write_roots_default_empty_and_alias():
     assert FileToolsConfig.model_validate({"writeRoots": ["/mnt/x"]}).write_roots == ["/mnt/x"]
 
 
+@pytest.mark.fr("SC-007")
 @pytest.mark.asyncio
 async def test_read_root_alone_never_grants_write(tmp_path):
     ws, ro, _ = _dirs(tmp_path)
@@ -64,6 +65,7 @@ async def test_read_denial_names_the_missing_read_grant(tmp_path):
     assert "readRoots" in result
 
 
+@pytest.mark.fr("SC-008")
 @pytest.mark.asyncio
 async def test_floor_still_applies_inside_a_write_root(tmp_path):
     ws, _, rw = _dirs(tmp_path)
@@ -81,6 +83,7 @@ def test_exec_binds_follow_the_same_roots(tmp_path):
     assert rw.resolve() in tool.sandbox_rw_binds
 
 
+@pytest.mark.fr("SC-009")
 @pytest.mark.asyncio
 async def test_writes_into_the_running_source_tree_are_blocked(tmp_path):
     from nanobot.security.protected_paths import PROTECTED_MARKER, source_root

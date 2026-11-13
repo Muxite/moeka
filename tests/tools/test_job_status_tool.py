@@ -25,6 +25,7 @@ def test_only_loads_for_host_loops_with_a_store(store):
     assert not JobStatusTool.enabled(_ctx(None))
 
 
+@pytest.mark.fr("SC-006")
 @pytest.mark.asyncio
 async def test_lists_active_and_recent_then_details_children(store):
     parent = store.open_job(session_key="s", request_text="ship the thing")

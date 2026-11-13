@@ -43,6 +43,7 @@ def test_transition_appends_history_in_order(store):
     ]
 
 
+@pytest.mark.fr("SC-019")
 def test_failure_requires_side_and_cause(store):
     job = store.open_job(session_key="s", request_text="x")
     with pytest.raises(ValueError):
@@ -56,6 +57,7 @@ def test_failure_requires_side_and_cause(store):
     assert last.cause == "workspace_violation"
 
 
+@pytest.mark.fr("SC-019")
 def test_outcome_unknown_and_blocked_also_need_side_and_cause(store):
     job = store.open_job(session_key="s", request_text="x")
     for state in (JobState.OUTCOME_UNKNOWN, JobState.BLOCKED):
@@ -165,6 +167,7 @@ def test_notifications_are_queued_only_for_states_worth_telling(store):
     assert store.notification_status(job.id)[0][1:] == ("sent", "done")
 
 
+@pytest.mark.fr("SC-004")
 def test_crashed_sending_row_becomes_uncertain_not_resent(store):
     job = store.open_job(session_key="s", request_text="x")
     store.transition(job.id, JobState.FAILED, side=FailureSide.WORKER, cause="exit_1")
@@ -176,6 +179,7 @@ def test_crashed_sending_row_becomes_uncertain_not_resent(store):
     assert store.pending_notifications() == []
 
 
+@pytest.mark.fr("SC-014")
 def test_children_and_active_children(store):
     parent = store.open_job(session_key="s", request_text="p")
     a = store.open_job(session_key="s", request_text="a", role="worker")

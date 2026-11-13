@@ -23,6 +23,7 @@ from nanobot.workers.manager import WorkerError
 from nanobot.workers.sandbox import worker_bwrap_argv
 
 
+@pytest.mark.fr("SC-018")
 def test_bwrap_argv_has_no_die_with_parent_and_binds_only_what_is_granted(tmp_path):
     ws, home, login = tmp_path / "proj", tmp_path / "home", tmp_path / "home" / ".claude"
     for d in (ws, home, login):
@@ -38,6 +39,7 @@ def test_bwrap_argv_has_no_die_with_parent_and_binds_only_what_is_granted(tmp_pa
     assert argv[-3:] == ["claude", "-p", "x"] and "--chdir" in argv
 
 
+@pytest.mark.fr("SC-018")
 @pytest.mark.skipif(shutil.which("bwrap") is None, reason="bwrap not installed")
 def test_real_bwrap_workspace_writable_dotenv_masked_other_home_hidden(tmp_path):
     home = tmp_path / "home"

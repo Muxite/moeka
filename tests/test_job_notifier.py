@@ -28,6 +28,7 @@ def _worker(store, route=("telegram", "9", "")):
                           route=route)
 
 
+@pytest.mark.fr("SC-003")
 @pytest.mark.asyncio
 async def test_worker_done_is_sent_to_its_own_chat_and_recorded(store):
     sink = Sink()
@@ -42,6 +43,7 @@ async def test_worker_done_is_sent_to_its_own_chat_and_recorded(store):
     assert store.notification_status(job.id)[0][1] == "sent"
 
 
+@pytest.mark.fr("SC-003")
 @pytest.mark.asyncio
 async def test_worker_failure_names_side_and_cause(store):
     sink = Sink()
@@ -52,6 +54,7 @@ async def test_worker_failure_names_side_and_cause(store):
     assert "claude_exit_1" in sink.sent[0][0].content
 
 
+@pytest.mark.fr("SC-003")
 @pytest.mark.asyncio
 async def test_chat_turn_wonhee_and_parent_done_are_not_repeated(store):
     sink = Sink()
@@ -68,6 +71,7 @@ async def test_chat_turn_wonhee_and_parent_done_are_not_repeated(store):
     assert sink.sent == []
 
 
+@pytest.mark.fr("SC-004")
 @pytest.mark.asyncio
 async def test_uncertain_send_is_not_retried(store):
     job = _worker(store)
@@ -79,6 +83,7 @@ async def test_uncertain_send_is_not_retried(store):
     assert await JobNotifier(store, good).flush() == 0 and good.sent == []
 
 
+@pytest.mark.fr("SC-005")
 @pytest.mark.asyncio
 async def test_restart_orphans_in_flight_chat_jobs_and_tells_the_owner(store):
     sink = Sink()

@@ -169,6 +169,7 @@ async def test_call_timeout_is_classified_not_raw(tmp_path, monkeypatch):
     assert err.value.code == "timeout" and not err.value.permanent
 
 
+@pytest.mark.fr("SC-014")
 def test_wonhee_job_is_attached_to_the_chat_turn_that_started_it(tmp_path):
     from nanobot.creative_jobs import WonheeJobTracker
     from nanobot.kernel.jobs import JobStore

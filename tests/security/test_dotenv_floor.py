@@ -18,6 +18,7 @@ def test_templates_and_lookalikes_are_not(name):
     assert not is_dotenv_name(name)
 
 
+@pytest.mark.fr("SC-008")
 def test_floor_denies_dotenv_read_and_write_in_any_project(tmp_path):
     floor = ProtectedFloor(data_dir=tmp_path / "data", workspace=tmp_path / "ws")
     project = tmp_path / "projects" / "other"

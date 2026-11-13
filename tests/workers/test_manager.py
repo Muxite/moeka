@@ -86,6 +86,7 @@ async def settled(store, job_id, *states, timeout=15):
     raise AssertionError(f"{job_id} stuck in {store.get(job_id).state}")
 
 
+@pytest.mark.fr("SC-013")
 async def test_done_stores_session_report_and_usage(env):
     m = env.make()
     job = await m.start(backend="claude", workspace=str(env.ws), request="fix it",
@@ -99,6 +100,7 @@ async def test_done_stores_session_report_and_usage(env):
     m.close()
 
 
+@pytest.mark.fr("SC-014")
 async def test_child_of_the_owner_chat_job(env):
     parent = env.store.open_job(session_key="telegram:9", request_text="fix the export")
     env.store.transition(parent.id, JobState.WORKING)
@@ -110,6 +112,7 @@ async def test_child_of_the_owner_chat_job(env):
     m.close()
 
 
+@pytest.mark.fr("SC-011")
 async def test_question_then_follow_up_resumes_the_same_session(env):
     m = env.make()
     job = await m.start(backend="claude", workspace=str(env.ws), request="MODE:ask migrate it")
@@ -132,6 +135,7 @@ async def test_follow_up_while_running_is_refused(env):
     m.close()
 
 
+@pytest.mark.fr("SC-013")
 async def test_blocked_and_missing_status_line(env):
     m = env.make()
     a = await m.start(backend="claude", workspace=str(env.ws), request="MODE:block")
@@ -143,6 +147,7 @@ async def test_blocked_and_missing_status_line(env):
     m.close()
 
 
+@pytest.mark.fr("SC-010")
 async def test_usage_limit_names_the_backend_and_never_falls_back(env):
     m = env.make(_cfg(codex=SimpleNamespace(enable=True, binary="fake", home="", max_concurrent=2,
                                             timeout_s=3600, extra_args=[])))
@@ -185,6 +190,7 @@ async def test_stop_kills_and_records(env):
     m.close()
 
 
+@pytest.mark.fr("SC-010")
 async def test_refusals_are_named_on_the_job(env):
     m = env.make()
     with pytest.raises(WorkerError) as exc:
@@ -214,6 +220,7 @@ async def test_protected_roots_and_one_writer_per_workspace(env):
     m.close()
 
 
+@pytest.mark.fr("SC-012")
 async def test_restart_reattaches_a_live_worker_and_settles_it(env):
     m1 = env.make()
     job = await m1.start(backend="claude", workspace=str(env.ws), request="MODE:slow")
@@ -226,6 +233,7 @@ async def test_restart_reattaches_a_live_worker_and_settles_it(env):
     m2.close()
 
 
+@pytest.mark.fr("SC-012")
 async def test_restart_with_a_dead_worker_and_no_result_is_outcome_unknown(env):
     m1 = env.make()
     job = await m1.start(backend="claude", workspace=str(env.ws), request="MODE:hang")
@@ -251,6 +259,7 @@ def test_status_line_parsing_and_request_wrapping():
     assert "verbatim" in wrapped
 
 
+@pytest.mark.fr("SC-011")
 def test_claude_and_codex_argv_resume_by_explicit_session_id():
     claude = ClaudeDriver().argv("claude", "hi", "abc-123", [], ["Bash(git push:*)"])
     assert claude[:3] == ["claude", "-p", "hi"] and claude[-2:] == ["--resume", "abc-123"]
