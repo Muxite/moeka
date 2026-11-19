@@ -50,6 +50,9 @@ _THINKING_DISABLE_MIN_VERSIONS = {
     "sonnet": (5, 0),
 }
 _SAMPLING_DEPRECATED_MODELS = {"claude-mythos-preview"}
+# Families whose newer versions reject ``temperature`` (HTTP 400 "temperature is deprecated
+# for this model") without otherwise changing how thinking works.
+_SAMPLING_DEPRECATED_MIN_VERSIONS = {"haiku": (5, 0)}
 # With extended thinking the Messages API only accepts top_p in [0.95, 1].
 _THINKING_MIN_TOP_P = 0.95
 
@@ -595,6 +598,7 @@ class AnthropicProvider(LLMProvider):
         """Models that reject temperature/top_p/top_k outright."""
         return (
             _model_version_at_least(model_name, _ADAPTIVE_ONLY_MIN_VERSIONS)
+            or _model_version_at_least(model_name, _SAMPLING_DEPRECATED_MIN_VERSIONS)
             or model_name.lower() in _SAMPLING_DEPRECATED_MODELS
         )
 
@@ -657,7 +661,9 @@ class AnthropicProvider(LLMProvider):
         # Mythos Preview rejects sampling parameters but still accepts manual
         # thinking budgets, so it is not part of the adaptive-only capability.
         omit_temperature = (
-            adaptive_only or model_name.lower() in _SAMPLING_DEPRECATED_MODELS
+            adaptive_only
+            or _model_version_at_least(model_name, _SAMPLING_DEPRECATED_MIN_VERSIONS)
+            or model_name.lower() in _SAMPLING_DEPRECATED_MODELS
         )
 
         kwargs: dict[str, Any] = {

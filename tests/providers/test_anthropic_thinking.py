@@ -148,6 +148,14 @@ def test_sonnet_5_omits_temperature_none() -> None:
     assert "output_config" not in kw
 
 
+def test_haiku_5_omits_temperature_without_adaptive_thinking() -> None:
+    """The Messages API answers 400 "temperature is deprecated" for Haiku 5.x (seen live)."""
+    kw = _build(_make_provider("claude-haiku-5-5"), None)
+    assert "temperature" not in kw
+    assert "thinking" not in kw
+    assert "temperature" in _build(_make_provider("claude-haiku-4-5"), None)
+
+
 def test_mythos_preview_omits_temperature_but_keeps_manual_budget() -> None:
     kw = _build(_make_provider("claude-mythos-preview"), "high", max_tokens=4096)
     assert "temperature" not in kw

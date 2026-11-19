@@ -15,7 +15,7 @@ def _db(with_new_columns: bool) -> sqlite3.Connection:
     c.execute(
         "CREATE TABLE llm_calls (id INTEGER PRIMARY KEY, started_at_ms INTEGER, provider TEXT,"
         " model TEXT, finish_reason TEXT, input_tokens INTEGER, output_tokens INTEGER,"
-        f" cost_usd REAL, error_kind TEXT, purpose TEXT{extra})"
+        f" cost_usd REAL, error_kind TEXT, purpose TEXT, error_status_code INTEGER{extra})"
     )
     return c
 
@@ -40,7 +40,7 @@ def test_rows_map_to_routes_and_failures_carry_the_hint():
 
 def test_old_database_without_new_columns_still_reads():
     c = _db(False)
-    c.execute("INSERT INTO llm_calls VALUES (1, 5000, 'groq', 'm', 'stop', 1, 1, NULL, NULL, NULL)")
+    c.execute("INSERT INTO llm_calls VALUES (1, 5000, 'groq', 'm', 'stop', 1, 1, NULL, NULL, NULL, NULL)")
     (call,) = calls_from_db(c, RouteMap([Rule("g", provider="groq")]))
     assert (call.route, call.job_id, call.retry_after_s) == ("g", None, None)
 
@@ -58,3 +58,15 @@ def test_worker_rows_and_end_to_end_replay():
     pol = RoutePolicy.of([Route("claude", "cli", frozenset({"text", "repo"}))])
     assert replay(calls, pol).agreed == 1
     assert DEFAULT_MAP.route_of("moeka_gpu", "x") == "local"
+
+
+def test_failure_kind_is_read_from_the_status_when_the_kind_is_empty():
+    c = _db(True)
+    rows = [(1000, 401, None), (2000, 429, None), (3000, 500, None), (4000, 401, "rate_limit")]
+    c.executemany(
+        "INSERT INTO llm_calls(started_at_ms, provider, model, finish_reason, error_kind,"
+        " error_status_code) VALUES (?, 'groq', 'm', 'error', ?, ?)",
+        [(t, k, s) for t, s, k in rows],
+    )
+    kinds = [x.error_kind for x in calls_from_db(c)]
+    assert kinds == ["auth", "rate_limit", "error", "rate_limit"]

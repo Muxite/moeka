@@ -44,6 +44,14 @@ DEFAULT_MAP = RouteMap([
 ])
 
 
+_STATUS_KIND = {401: "auth", 403: "auth", 408: "timeout", 429: "rate_limit", 504: "timeout"}
+
+
+def _failure_kind(kind: str | None, status: int | None) -> str:
+    """The recorded error kind, or one read from the HTTP status when the kind is empty."""
+    return kind or _STATUS_KIND.get(int(status or 0), "error")
+
+
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")}  # noqa: S608
 
@@ -59,7 +67,8 @@ def calls_from_db(
     spec 017 columns still read (those fields come back empty)."""
     cols = _columns(conn, "llm_calls")
     want = ["started_at_ms", "provider", "model", "finish_reason", "input_tokens",
-            "output_tokens", "cost_usd", "error_kind", "purpose", "job_id", "retry_after_s"]
+            "output_tokens", "cost_usd", "error_kind", "purpose", "job_id", "retry_after_s",
+            "error_status_code"]
     select = ", ".join(c if c in cols else f"NULL AS {c}" for c in want)
     sql = f"SELECT {select} FROM llm_calls"  # noqa: S608
     params: list[object] = []
@@ -69,7 +78,7 @@ def calls_from_db(
     sql += " ORDER BY started_at_ms"
     out: list[ShadowCall] = []
     for row in conn.execute(sql, params):
-        ts_ms, provider, model, finish, tin, tout, cost, kind, purpose, job, retry = row
+        ts_ms, provider, model, finish, tin, tout, cost, kind, purpose, job, retry, status = row
         route = route_map.route_of(provider, model)
         if route is None or ts_ms is None:
             continue
@@ -78,7 +87,7 @@ def calls_from_db(
             ts=ts_ms / 1000.0,
             route=route,
             task_family=(purpose or "general") if family_of_purpose else "general",
-            error_kind=(kind or "error") if failed else None,
+            error_kind=_failure_kind(kind, status) if failed else None,
             retry_after_s=retry,
             tokens=float((tin or 0) + (tout or 0)),
             usd=float(cost or 0.0),
