@@ -26,7 +26,8 @@ from dataclasses import dataclass
 DAY_S = 24 * 3600.0
 WEEK_S = 7 * DAY_S
 MONTH_S = 30 * DAY_S
-SpendFn = Callable[[str, float, float], float]  # (route, start, end) -> spent in the tranche unit
+# (route, start, end) -> spent in the tranche unit, or None when it cannot be known yet
+SpendFn = Callable[[str, float, float], float | None]
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class Tranche:
     reserve_frac: float = 0.2
     carry_cap: float = 0.5  # fraction of one tranche that may carry over
     slack: float = 0.1  # how far above the even pace still counts as on pace
+    anchor: float | None = None  # this route's own period start (for example its reset time)
 
 
 @dataclass(frozen=True)
@@ -77,21 +79,28 @@ class Pacer:
         start = anchor + n * period
         return start, start + period
 
+    def _anchor_for(self, t: Tranche) -> float:
+        return self._anchor if t.anchor is None else t.anchor
+
     def window(self, route: str, now: float) -> tuple[float, float] | None:
         t = self._tranches.get(route)
-        return None if t is None else self._window(self._anchor, t.period_s, now)
+        return None if t is None else self._window(self._anchor_for(t), t.period_s, now)
 
     def state(self, route: str, now: float) -> PaceState | None:
         t = self._tranches.get(route)
         if t is None or t.per_period <= 0:
             return None
-        start, end = self._window(self._anchor, t.period_s, now)
+        anchor = self._anchor_for(t)
+        start, end = self._window(anchor, t.period_s, now)
         carry = 0.0
-        if start - t.period_s >= self._anchor:
-            unused = t.per_period - self._spend(route, start - t.period_s, start)
-            carry = min(max(unused, 0.0), t.carry_cap * t.per_period)
+        if start - t.period_s >= anchor:
+            prev = self._spend(route, start - t.period_s, start)
+            if prev is not None:
+                carry = min(max(t.per_period - prev, 0.0), t.carry_cap * t.per_period)
         allowance = t.per_period + carry
         spent = self._spend(route, start, now)
+        if spent is None:  # uncalibrated: pacing blind would be a guess
+            return None
         expected = allowance * min(1.0, (now - start) / t.period_s)
         ahead = spent > expected + t.slack * allowance
         routine_open = spent < allowance * (1.0 - t.reserve_frac)
