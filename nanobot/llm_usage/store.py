@@ -53,6 +53,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("requested_preset", "TEXT"),  # 1.3: requested route, distinct from actual model/provider
     ("fallback_reason", "TEXT"),  # 1.3: bounded error category that triggered failover
     ("instance_uuid", "TEXT"),  # 1.3: stable instance identity, never a path
+    ("job_id", "TEXT"),  # spec 017: kernel job the call was paid for (cost per job)
 )
 # Attribution and identity columns a usage event writes (see ``record_event``).
 _EVENT_COLUMNS = (
@@ -419,6 +420,10 @@ class LLMUsageStore:
             "CREATE INDEX IF NOT EXISTS llm_calls_call_idx ON llm_calls(call_id)"
         )
         connection.execute(
+            "CREATE INDEX IF NOT EXISTS llm_calls_job_idx ON llm_calls(job_id) "
+            "WHERE job_id IS NOT NULL"
+        )
+        connection.execute(
             "CREATE INDEX IF NOT EXISTS llm_calls_consumer_time_idx "
             "ON llm_calls(consumer, started_at_ms)"
         )
@@ -555,6 +560,7 @@ class LLMUsageStore:
             call.requested_preset,
             call.fallback_reason,
             call.instance_uuid,
+            call.job_id,
         )
         columns = [
             "started_at_ms", "duration_ms", "provider", "model", "source", "stream",
@@ -563,7 +569,7 @@ class LLMUsageStore:
             "estimated_tokens", "generation_ms", "measured_output_tokens",
             "ttft_ms", "timed_requests", "error_status_code", "error_kind",
             "tier", "cost_usd", "key_fp", "requested_preset", "fallback_reason",
-            "instance_uuid",
+            "instance_uuid", "job_id",
         ]
         if event is not None:
             values = (*values, *self._event_values(event))

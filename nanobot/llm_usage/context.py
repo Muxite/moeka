@@ -124,6 +124,33 @@ def llm_usage_trace_id(trace_id: str | None) -> Generator[None]:
         reset_llm_usage_trace_id(token)
 
 
+# -- job attribution (spec 017): which job a physical call is paid for -------------------
+
+_CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("nanobot_llm_usage_job_id", default=None)
+
+
+def current_llm_usage_job_id() -> str | None:
+    return _CURRENT_JOB_ID.get()
+
+
+def bind_llm_usage_job_id(job_id: str | None) -> Token[str | None]:
+    return _CURRENT_JOB_ID.set(job_id)
+
+
+def reset_llm_usage_job_id(token: Token[str | None]) -> None:
+    _CURRENT_JOB_ID.reset(token)
+
+
+@contextmanager
+def llm_usage_job_id(job_id: str | None) -> Generator[None]:
+    """Bind the job id nested provider calls are attributed to, so cost sums per job."""
+    token = bind_llm_usage_job_id(job_id)
+    try:
+        yield
+    finally:
+        reset_llm_usage_job_id(token)
+
+
 @dataclass(frozen=True, slots=True)
 class LLMUsageAttribution:
     requested_preset: str | None = None

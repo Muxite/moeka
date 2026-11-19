@@ -44,6 +44,8 @@ class LLMCallRecord:
     requested_preset: str | None = None
     fallback_reason: str | None = None
     instance_uuid: str | None = None
+    # Job this call was paid for (kernel job record id); lets cost sum per job.
+    job_id: str | None = None
 
     @property
     def usage_source(self) -> Literal["reported", "estimated", "mixed", "none"]:
@@ -71,6 +73,7 @@ class LLMCallRecord:
             ("requested_preset", self.requested_preset, 120),
             ("fallback_reason", self.fallback_reason, 80),
             ("instance_uuid", self.instance_uuid, 32),
+            ("job_id", self.job_id, 64),
         ):
             if value is not None and (not value.strip() or len(value) > maximum):
                 raise ValueError(f"LLM usage {name} must be non-empty and at most {maximum} characters")

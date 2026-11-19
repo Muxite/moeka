@@ -32,6 +32,7 @@ GROUP_BY_CALLS = (
     "requested_preset",
     "fallback_reason",
     "instance_uuid",
+    "job_id",
 )
 GROUP_BY_EVENTS = _SHARED
 
@@ -56,6 +57,7 @@ class UsageFilter:
     requested_preset: str | None = None
     fallback_reason: str | None = None
     instance_uuid: str | None = None
+    job_id: str | None = None
 
     def clauses(self, time_column: str, *, events: bool = False) -> tuple[str, list[object]]:
         """SQL ``WHERE`` text and parameters; *events* for ``llm_usage_events``, which has no
@@ -73,7 +75,7 @@ class UsageFilter:
             else:
                 parts.append("key_fp = ?")
                 params.append(self.key_fp)
-        for name in ("requested_preset", "fallback_reason", "instance_uuid"):
+        for name in ("requested_preset", "fallback_reason", "instance_uuid", "job_id"):
             value = getattr(self, name)
             if value is not None:
                 if events:
@@ -252,6 +254,11 @@ def totals(
     ]
     result.sort(key=lambda t: (-t.tokens, str(sorted(t.group.items()))))
     return result
+
+
+def job_cost(store: LLMUsageStore, job_id: str) -> UsageTotals:
+    """Totals for every physical LLM call paid for a job (empty totals when it has none)."""
+    return totals(store, UsageFilter(job_id=job_id))[0]
 
 
 def _tags(text: str | None) -> dict[str, Any]:

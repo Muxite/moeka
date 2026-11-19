@@ -912,6 +912,7 @@ class LLMProvider(ABC):
         try:
             from nanobot.llm_usage.context import (
                 current_llm_usage_attribution,
+                current_llm_usage_job_id,
                 current_llm_usage_source,
             )
             from nanobot.llm_usage.models import LLMCallRecord
@@ -932,6 +933,7 @@ class LLMProvider(ABC):
                 requested_preset=attribution.requested_preset,
                 fallback_reason=attribution.fallback_reason,
                 instance_uuid=attribution.instance_uuid,
+                job_id=current_llm_usage_job_id(),
             ))
         except Exception:
             logger.exception("LLM call observer failed for {}", self.provider_name)

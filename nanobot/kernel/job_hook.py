@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
+from contextvars import Token
 
 from loguru import logger
 
@@ -20,6 +21,7 @@ from nanobot.agent.hook import (
     AgentTurnHookContext,
 )
 from nanobot.kernel.jobs import FailureSide, Job, JobState, JobStore
+from nanobot.llm_usage.context import bind_llm_usage_job_id, reset_llm_usage_job_id
 
 _DENIAL_PREFIXES = (
     "workspace_violation", "policy_denial", "exec_guard_denial", "ssrf_violation",
@@ -86,6 +88,7 @@ class JobHook(AgentHook):
         self._ack = ack
         self._ack_after_s = ack_after_s
         self._ack_task: asyncio.Task | None = None
+        self._usage_token: Token[str | None] | None = None
 
     @property
     def job_id(self) -> str:
@@ -116,6 +119,8 @@ class JobHook(AgentHook):
 
     async def before_run(self, context: AgentRunHookContext) -> None:
         self._settled = False
+        # Attribute every LLM call this run makes to the job, so cost sums per job.
+        self._usage_token = bind_llm_usage_job_id(self._job_id)
         self._set(JobState.WORKING, detail="run started")
         if self._ack is not None and self._ack_task is None:
             self._ack_task = asyncio.create_task(self._ack_later())
@@ -166,6 +171,12 @@ class JobHook(AgentHook):
 
     async def on_finally(self, context: AgentRunHookContext) -> None:
         self._stop_ack()
+        token, self._usage_token = self._usage_token, None
+        if token is not None:
+            try:
+                reset_llm_usage_job_id(token)
+            except ValueError:  # reset from another context: the binding dies with its task
+                pass
         if self._settled:
             return
         exc = context.exception
