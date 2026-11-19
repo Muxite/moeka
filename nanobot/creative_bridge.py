@@ -173,10 +173,19 @@ class CreativeBridge:
                     chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
                     PRIMARY KEY(chat_id,message_id)
                 );
+                CREATE TABLE IF NOT EXISTS delivery_log (
+                    delivery_id INTEGER PRIMARY KEY, project_id INTEGER, route TEXT NOT NULL,
+                    filename TEXT, ready_at REAL NOT NULL, expected_by REAL NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'ready', sent_at REAL, flagged_at REAL
+                );
             """)
             # The transport may have accepted a send before the previous process
             # could record its result. Do not automatically replay that effect.
             db.execute("UPDATE outbound SET state='uncertain',error='gateway restarted during send' WHERE state='sending'")
+            # A delivery that was mid-send when the process died has no terminal record: mark it
+            # uncertain and due now, so the next check tells the owner instead of losing it.
+            db.execute("UPDATE delivery_log SET state='uncertain',expected_by=? WHERE state='sending'",
+                       (time.time(),))
             if config.mode=='direct':
                 db.execute("UPDATE receipt SET state='queued' WHERE state='preparing'")
 
@@ -779,6 +788,47 @@ class CreativeBridge:
             with self._db() as db:
                 db.executemany("INSERT OR REPLACE INTO delivered VALUES(?,?,?)", [(str(route["chat_id"]), mid, project_id) for mid in ids])
 
+    def _log_delivery(self, row: dict[str, Any], state: str | None = None) -> None:
+        """Keep a timestamped record of every delivery so none can stay unaccounted for."""
+        did = row.get("id")
+        if not isinstance(did, int):
+            return
+        now = time.time()
+        named = row.get("expected_by")
+        due = float(named) if isinstance(named, (int, float)) and named > 0 else now + self.config.delivery_due_s
+        project = row.get("project_id")
+        with self._db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO delivery_log(delivery_id,project_id,route,filename,ready_at,expected_by)"
+                " VALUES(?,?,?,?,?,?)",
+                (did, project if isinstance(project, int) else None,
+                 json.dumps(_mapping(row.get("route"))), str(row.get("filename") or ""), now, due))
+            if state:
+                db.execute("UPDATE delivery_log SET state=?, sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END"
+                           " WHERE delivery_id=?", (state, state, now, did))
+
+    async def check_overdue(self, now: float | None = None) -> int:
+        """Tell the owner once about each delivery that is past its expected time and not sent."""
+        now = time.time() if now is None else now
+        with self._db() as db:
+            rows = list(db.execute(
+                "SELECT * FROM delivery_log WHERE state IN ('ready','sending','uncertain','failed')"
+                " AND expected_by<? AND flagged_at IS NULL", (now,)))
+        for row in rows:
+            route = json.loads(row["route"])
+            if route.get("channel") != "telegram":
+                continue
+            late = max(1, round((now - float(row["expected_by"])) / 60))
+            what = row["filename"] or f"delivery {row['delivery_id']}"
+            await self.queue_text(
+                f"delivery-overdue:{row['delivery_id']}",
+                f"Your {what} is {late} min past its delivery time and is not delivered yet "
+                f"({row['state']}). Ask me to inspect or retry it.",
+                route, row["project_id"])
+            with self._db() as db:
+                db.execute("UPDATE delivery_log SET flagged_at=? WHERE delivery_id=?", (now, row["delivery_id"]))
+        return len(rows)
+
     async def _poll_deliveries(self) -> None:
         response = await self.call("delivery_show")
         rows = json_object_list(response.get("results", response.get("deliveries", [])))
@@ -801,17 +851,21 @@ class CreativeBridge:
             if channel is None or not getattr(channel, "_app_ready", asyncio.Event()).is_set():
                 continue
             self.tracker.observe_delivery_ready(row)
+            self._log_delivery(row)
             await self.call("delivery_show", delivery_id=row["id"], transition="sending")
+            self._log_delivery(row, "sending")
             try:
                 ids = await self._send(row)
             except Exception as exc:
                 definite = isinstance(exc, (ValueError, FileNotFoundError))
                 self.tracker.delivery_failed(row, exc, uncertain=not definite)
+                self._log_delivery(row, "failed" if definite else "uncertain")
                 await self.call("delivery_show", delivery_id=row["id"], transition="failed" if definite else "uncertain",
                                 error=type(exc).__name__)
             else:
                 await self.call("delivery_show", delivery_id=row["id"], transition="sent", message_ids=ids)
                 self._record_sent(row, ids)
+                self._log_delivery(row, "sent")
                 self.tracker.delivery_sent(row, ids)
 
     async def _run(self) -> None:
@@ -841,6 +895,10 @@ class CreativeBridge:
                     await self._poll_outbound()
                     if self._poll_due():
                         await self._poll_deliveries()
+                    try:  # advisory: a bookkeeping slip must not put the delivery loop into backoff
+                        await self.check_overdue()
+                    except Exception as exc:
+                        logger.warning("Overdue-delivery check failed ({})", type(exc).__name__)
                     now = time.monotonic()
                     if now - self._last_job_check >= JOB_CHECK_S:
                         try:  # an advisory check must never put the delivery loop into backoff

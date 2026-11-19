@@ -149,5 +149,13 @@ How this file works:
 - When a request has not been allowed to spend money
 - Then it is queued with the time it will retry, and a retry never turns on paid spend.
 
-Approved, not yet built (added here when each has a test): SC-023 an overdue or interrupted Wonhee delivery
-is flagged; SC-024 an unknown position in a video is looked at by a cheap vision model, not guessed.
+## Wonhee delivery
+
+**SC-023 An overdue or interrupted delivery is flagged.**
+- Given a Wonhee image or video has an expected delivery time
+- When that time passes with no delivered record, or moeka restarts while a delivery is in flight
+- Then I get a message naming the project and what is missing. Nothing is marked done without a delivered
+  or failed record.
+
+Approved, not yet built (added here when it has a test): SC-024, an unknown position in a video is looked
+at by a cheap vision model, not guessed.

@@ -561,6 +561,9 @@ class CreativeBridgeConfig(Base):
     cwd: str = ""
     home: str = ""
     poll_s: float = Field(default=2.0, ge=0.2, le=60)
+    # A finished output is expected delivered this long after it is ready, unless the wonhee
+    # delivery row names its own ``expected_by``. Later than that, the owner is told once.
+    delivery_due_s: float = Field(default=900.0, ge=30, le=86_400)
 
     @model_validator(mode="after")
     def validate_paths(self) -> "CreativeBridgeConfig":
