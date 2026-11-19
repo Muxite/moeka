@@ -8,6 +8,7 @@ These commands work inside chat channels and interactive agent sessions:
 | `/stop` | Stop the current task |
 | `/restart` | Restart the bot |
 | `/jobs` | List recent job records: state, and for a failure the side and cause |
+| `/quota [route meter pct [resets when]]` | Record a usage percentage read from a subscription page (for example `/quota claude week 4 resets Nov 26 2am`), or show the latest readings |
 | `/jobs <id>` | Show one job's full history with timestamps (an id prefix works) |
 | `/approve-skill [note]` | Allow one new skill or tool without the usual proof of reuse (owner only; the model has no tool for it) |
 | `/stable [note]` | Mark the running version as stable, a point `/revert` can return to |

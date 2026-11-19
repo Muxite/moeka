@@ -11,12 +11,12 @@ from nanobot.command.router import CommandRouter
 
 EXACT = [
     "/__shell", "/approve-skill", "/compact", "/dream", "/dream-log", "/dream-prompt", "/dream-restore",
-    "/evaluator-prompt", "/goal", "/help", "/history", "/jobs", "/model", "/new", "/pairing",
+    "/evaluator-prompt", "/goal", "/help", "/history", "/jobs", "/model", "/new", "/pairing", "/quota",
     "/revert", "/skill", "/stable", "/status", "/trigger",
 ]
 PREFIX = [
     "/__shell ", "/approve-skill ", "/dream-log ", "/dream-prompt ", "/dream-restore ",
-    "/evaluator-prompt ", "/goal ", "/history ", "/jobs ", "/model ", "/pairing ", "/revert ", "/stable ", "/trigger ",
+    "/evaluator-prompt ", "/goal ", "/history ", "/jobs ", "/model ", "/pairing ", "/quota ", "/revert ", "/stable ", "/trigger ",
 ]
 
 

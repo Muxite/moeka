@@ -141,6 +141,14 @@ BUILTIN_COMMAND_SPECS: tuple[BuiltinCommandSpec, ...] = (
         accepts_args=True,
     ),
     BuiltinCommandSpec(
+        "/quota",
+        "Record or show usage readings",
+        "Tell moeka a subscription's usage percentage and reset time so it can pace the week.",
+        "history",
+        "[route meter pct [resets when]]",
+        accepts_args=True,
+    ),
+    BuiltinCommandSpec(
         "/jobs",
         "Show job records",
         "List recent jobs, or show one job's state history with the failing side and cause.",
@@ -1105,6 +1113,32 @@ async def cmd_jobs(ctx: CommandContext) -> OutboundMessage:
     )
 
 
+async def cmd_quota(ctx: CommandContext) -> OutboundMessage:
+    """Record or show owner-read usage percentages (Claude Code, Codex).
+
+    Usage: /quota [route meter pct [resets when]]
+    """
+    from datetime import UTC, datetime
+
+    from nanobot.kernel.quota import QuotaError, QuotaStore, format_quota, parse_quota
+
+    now = datetime.now(UTC)
+    try:
+        store = QuotaStore(ctx.loop.env.paths.data_dir / "quota_readings.jsonl")
+        if ctx.args.strip():
+            reading = parse_quota(ctx.args, now)
+            store.append(reading)
+        text = format_quota(store, now)
+    except QuotaError as exc:
+        text = str(exc)
+    except (AttributeError, OSError):
+        text = "Usage readings are unavailable here."
+    return OutboundMessage(
+        channel=ctx.msg.channel, chat_id=ctx.msg.chat_id, content=text,
+        metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
+    )
+
+
 async def cmd_goal(ctx: CommandContext) -> OutboundMessage | None:
     """Mark this turn as an explicit sustained-goal request."""
     from nanobot.agent.goal_permission import goal_mutation_permission
@@ -1293,6 +1327,8 @@ def register_builtin_commands(router: CommandRouter) -> None:
     router.prefix("/revert ", cmd_revert)
     router.exact("/jobs", cmd_jobs)
     router.prefix("/jobs ", cmd_jobs)
+    router.exact("/quota", cmd_quota)
+    router.prefix("/quota ", cmd_quota)
     router.exact("/goal", cmd_goal)
     router.prefix("/goal ", cmd_goal)
     router.exact("/trigger", cmd_trigger)
