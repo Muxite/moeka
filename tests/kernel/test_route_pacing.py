@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from nanobot.kernel.route_pacing import WEEK_S, Pacer, Tranche
+from nanobot.kernel.route_pacing import DAY_S, MONTH_S, WEEK_S, Pacer, Tranche
 from nanobot.kernel.route_policy import Route, RouteBoard, RoutePolicy, RouteRequest
 
 CLAUDE = Route("claude", "cli", frozenset({"text", "repo"}))
@@ -87,3 +87,17 @@ def test_route_without_a_tranche_is_not_paced():
     pacer = Pacer([Tranche("claude", 100)], Ledger(), anchor=ANCHOR)
     assert pacer.state("codex", now) is None
     assert POLICY.decide(REQ, RouteBoard(lambda: now), pacer).route == "claude"
+
+
+def test_each_route_can_have_its_own_period():
+    now = ANCHOR + 1.5 * DAY_S
+    ledger = Ledger()
+    pacer = Pacer(
+        [Tranche("claude", 100), Tranche("api", 30, period_s=MONTH_S),
+         Tranche("groq", 10, period_s=DAY_S)],
+        ledger, anchor=ANCHOR,
+    )
+    assert pacer.window("claude", now) == (ANCHOR, ANCHOR + WEEK_S)
+    assert pacer.window("api", now) == (ANCHOR, ANCHOR + MONTH_S)
+    assert pacer.window("groq", now) == (ANCHOR + DAY_S, ANCHOR + 2 * DAY_S)
+    assert pacer.window("none", now) is None

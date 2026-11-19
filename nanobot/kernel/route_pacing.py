@@ -1,4 +1,4 @@
-"""Weekly tranches: pace a route's allowance so it lasts the period.
+"""Tranches: pace a route's allowance so it lasts the period (weekly by default).
 
 A subscription route has one real limit and no warning before it. Spending it flat out
 early leaves nothing for the one hard item that arrives later. A :class:`Tranche` splits a
@@ -23,16 +23,24 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-WEEK_S = 7 * 24 * 3600.0
+DAY_S = 24 * 3600.0
+WEEK_S = 7 * DAY_S
+MONTH_S = 30 * DAY_S
 SpendFn = Callable[[str, float, float], float]  # (route, start, end) -> spent in the tranche unit
 
 
 @dataclass(frozen=True)
 class Tranche:
-    """One route's allowance. ``unit`` names what ``spend`` counts (requests, tokens, usd)."""
+    """One route's allowance per period. ``unit`` names what ``spend`` counts.
+
+    ``period_s`` defaults to a week (the plan limit of Claude Code and Codex). Use
+    ``MONTH_S`` for a monthly API credit or ``DAY_S`` for a daily budget; every route
+    may differ.
+    """
 
     route: str
-    per_week: float
+    per_period: float
+    period_s: float = WEEK_S
     unit: str = "requests"
     reserve_frac: float = 0.2
     carry_cap: float = 0.5  # fraction of one tranche that may carry over
@@ -63,23 +71,28 @@ class Pacer:
         self._spend = spend
         self._anchor = anchor
 
-    def window(self, now: float) -> tuple[float, float]:
-        n = max(0, int((now - self._anchor) // WEEK_S))
-        start = self._anchor + n * WEEK_S
-        return start, start + WEEK_S
+    @staticmethod
+    def _window(anchor: float, period: float, now: float) -> tuple[float, float]:
+        n = max(0, int((now - anchor) // period))
+        start = anchor + n * period
+        return start, start + period
+
+    def window(self, route: str, now: float) -> tuple[float, float] | None:
+        t = self._tranches.get(route)
+        return None if t is None else self._window(self._anchor, t.period_s, now)
 
     def state(self, route: str, now: float) -> PaceState | None:
         t = self._tranches.get(route)
-        if t is None or t.per_week <= 0:
+        if t is None or t.per_period <= 0:
             return None
-        start, end = self.window(now)
+        start, end = self._window(self._anchor, t.period_s, now)
         carry = 0.0
-        if start - WEEK_S >= self._anchor:
-            unused = t.per_week - self._spend(route, start - WEEK_S, start)
-            carry = min(max(unused, 0.0), t.carry_cap * t.per_week)
-        allowance = t.per_week + carry
+        if start - t.period_s >= self._anchor:
+            unused = t.per_period - self._spend(route, start - t.period_s, start)
+            carry = min(max(unused, 0.0), t.carry_cap * t.per_period)
+        allowance = t.per_period + carry
         spent = self._spend(route, start, now)
-        expected = allowance * min(1.0, (now - start) / WEEK_S)
+        expected = allowance * min(1.0, (now - start) / t.period_s)
         ahead = spent > expected + t.slack * allowance
         routine_open = spent < allowance * (1.0 - t.reserve_frac)
         return PaceState(route, spent, allowance, expected, ahead, routine_open, end)
