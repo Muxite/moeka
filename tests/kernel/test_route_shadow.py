@@ -62,3 +62,12 @@ def test_reserve_defers_routine_work_and_next_week_resets():
     s = replay(week + both + [_call(WEEK_S + DAY_S, "claude", "repo")], POLICY, tranches=tr)
     assert s.deferred > 0
     assert s.rows[-1].decision.route is not None
+
+
+def test_tranche_unit_picks_what_a_call_spends():
+    calls = [_call(i * 10.0, "claude", "repo", tokens=30.0) for i in range(1, 6)]
+    by_tokens = replay(calls, POLICY, tranches=[Tranche("claude", 100, unit="tokens")])
+    by_requests = replay(calls, POLICY, tranches=[Tranche("claude", 100)])
+    assert by_tokens.by_reason().get("ahead_of_pace", 0) > by_requests.by_reason().get(
+        "ahead_of_pace", 0
+    )

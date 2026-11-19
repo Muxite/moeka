@@ -1,6 +1,6 @@
 """Shadow replay: what would the route policy have done with the calls that really happened?
 
-Pure and offline. Feed it the calls the ledger recorded (oldest first); for each one it asks
+Pure and offline. A tranche's ``unit`` (requests, tokens or usd) picks what a call spends. Feed it the calls the ledger recorded (oldest first); for each one it asks
 the policy where the request should have gone, given only what was known before that call
 (earlier failures, cooldowns, spend so far), then applies the real outcome to the board.
 Nothing is sent. The summary is the evidence for promoting the policy to live use: how often
@@ -36,7 +36,8 @@ class ShadowCall:
     allow_paid: bool = False
     error_kind: str | None = None  # None when the call succeeded
     retry_after_s: float | None = None
-    units: float = 1.0  # spend in the tranche unit (requests by default)
+    tokens: float = 0.0
+    usd: float = 0.0
     job_id: str | None = None
 
 
@@ -102,8 +103,12 @@ def replay(
     board = RouteBoard(clock)
     seen: list[ShadowCall] = []
 
+    unit_of = {t.route: t.unit for t in tranches or []}
+
     def spend(route: str, start: float, end: float) -> float:
-        return sum(c.units for c in seen if c.route == route and start <= c.ts < end)
+        unit = unit_of.get(route, "requests")
+        pick = {"tokens": lambda c: c.tokens, "usd": lambda c: c.usd}.get(unit, lambda c: 1.0)
+        return sum(pick(c) for c in seen if c.route == route and start <= c.ts < end)
 
     spend_fn: SpendFn = spend
     pacer = Pacer(tranches, spend_fn, anchor=anchor) if tranches else None
