@@ -110,7 +110,10 @@ class ViewMediaTool(Tool):
             "scene changes, end), measures duration/resolution/loudness, and asks a vision "
             "model your question. Returns measured facts, the frame timestamps used, and a "
             "cited answer. Judges stills only: it cannot confirm motion, pacing or speech. "
-            "Use it before claiming a video or image looks right; state what it could not check."
+            "Use it before claiming a video or image looks right; state what it could not check. "
+            "Also use it when an instruction depends on where something happens in a video (for "
+            "example 'put the caption where the dog jumps') and you do not know the position: ask "
+            "where it happens, then act on the timestamp it returns instead of guessing."
         )
 
     def capabilities(self, params: dict[str, Any]) -> list[CapabilityRequest]:

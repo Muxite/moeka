@@ -157,5 +157,8 @@ How this file works:
 - Then I get a message naming the project and what is missing. Nothing is marked done without a delivered
   or failed record.
 
-Approved, not yet built (added here when it has a test): SC-024, an unknown position in a video is looked
-at by a cheap vision model, not guessed.
+**SC-024 An unknown position is looked at, not guessed.**
+- Given I ask for an edit at a point in a video and moeka cannot place it from what it already knows
+- When it needs that position
+- Then it asks a cheap vision model to look at the footage, uses the answer to make the edit, and tells me
+  what it asked and what came back.

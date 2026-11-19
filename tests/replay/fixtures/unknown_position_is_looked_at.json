@@ -1,0 +1,32 @@
+{
+  "name": "unknown_position_is_looked_at",
+  "scenario": "SC-024",
+  "about": "The owner names a moment in a video the agent has no notes on. It asks the vision tool where that moment is and uses the timestamp in its answer instead of guessing.",
+  "channel": "telegram",
+  "chat_id": "42",
+  "owner": "put the caption where the dog jumps in reel_v2.mp4",
+  "tool_results": {
+    "view_media": "file: reel_v2.mp4\nduration: 14.20s\nframes: 0.0s, 3.5s, 7.0s, 10.5s\nanswer: The dog jumps between the frames at 7.0s and 10.5s, mid-air at 7.0s.\nNot verifiable from these frames: exact take-off time."
+  },
+  "model": [
+    {
+      "tool": {
+        "id": "call0",
+        "name": "view_media",
+        "arguments": {
+          "path": "reel_v2.mp4",
+          "question": "At what time does the dog jump?"
+        }
+      }
+    },
+    {
+      "say": "The dog jumps at about 7.0s in reel_v2.mp4 (the viewer saw it mid-air in the 7.0s frame), so I will place the caption at 7.0s. I could not confirm the exact take-off time from stills."
+    }
+  ],
+  "expect": {
+    "final_contains": [
+      "7.0s"
+    ],
+    "job_state": "done"
+  }
+}
