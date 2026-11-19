@@ -733,6 +733,16 @@ class GenerationSettings:
 _SYNTHETIC_USER_CONTENT = "(conversation continued)"
 
 
+
+def _retry_hint(response: Any) -> float | None:
+    """Provider wait hint (seconds) from a response, for the usage record; None when absent."""
+    for name in ("error_retry_after_s", "retry_after"):
+        value = getattr(response, name, None)
+        if isinstance(value, (int, float)) and 0 < value <= 86_400 * 7:
+            return float(value)
+    return None
+
+
 class LLMProvider(ABC):
     """Base class for LLM providers."""
 
@@ -934,6 +944,7 @@ class LLMProvider(ABC):
                 fallback_reason=attribution.fallback_reason,
                 instance_uuid=attribution.instance_uuid,
                 job_id=current_llm_usage_job_id(),
+                retry_after_s=_retry_hint(response),
             ))
         except Exception:
             logger.exception("LLM call observer failed for {}", self.provider_name)

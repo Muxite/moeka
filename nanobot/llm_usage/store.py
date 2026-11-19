@@ -54,6 +54,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("fallback_reason", "TEXT"),  # 1.3: bounded error category that triggered failover
     ("instance_uuid", "TEXT"),  # 1.3: stable instance identity, never a path
     ("job_id", "TEXT"),  # spec 017: kernel job the call was paid for (cost per job)
+    ("retry_after_s", "REAL"),  # spec 017: provider wait hint on a rate-limited call
 )
 # Attribution and identity columns a usage event writes (see ``record_event``).
 _EVENT_COLUMNS = (
@@ -561,6 +562,7 @@ class LLMUsageStore:
             call.fallback_reason,
             call.instance_uuid,
             call.job_id,
+            call.retry_after_s,
         )
         columns = [
             "started_at_ms", "duration_ms", "provider", "model", "source", "stream",
@@ -569,7 +571,7 @@ class LLMUsageStore:
             "estimated_tokens", "generation_ms", "measured_output_tokens",
             "ttft_ms", "timed_requests", "error_status_code", "error_kind",
             "tier", "cost_usd", "key_fp", "requested_preset", "fallback_reason",
-            "instance_uuid", "job_id",
+            "instance_uuid", "job_id", "retry_after_s",
         ]
         if event is not None:
             values = (*values, *self._event_values(event))

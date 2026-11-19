@@ -89,3 +89,19 @@ async def test_job_hook_binds_the_job_for_the_run_and_releases_it(tmp_path: Path
     await hook.on_finally(ctx)
     assert current_llm_usage_job_id() is None
     store.close()
+
+
+def test_retry_after_hint_round_trips_and_is_bounded(tmp_path: Path) -> None:
+    store = LLMUsageStore(tmp_path / "u.sqlite3")
+    limited = LLMCallRecord(
+        started_at_ms=next(_clock), duration_ms=1, provider="groq", model="m", source="user",
+        stream=False, finish_reason="error", error_status_code=429, error_kind="rate_limit",
+        job_id="job-r", retry_after_s=86.4,
+    )
+    store.record(limited)
+    with sqlite3.connect(tmp_path / "u.sqlite3") as db:
+        got = db.execute("SELECT retry_after_s FROM llm_calls WHERE job_id = 'job-r'").fetchone()
+    assert got == (86.4,)
+    with pytest.raises(ValueError):
+        LLMCallRecord(started_at_ms=1, duration_ms=1, provider="g", model="m", source="user",
+                      stream=False, finish_reason="stop", retry_after_s=-1.0)

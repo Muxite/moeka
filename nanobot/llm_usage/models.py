@@ -46,6 +46,8 @@ class LLMCallRecord:
     instance_uuid: str | None = None
     # Job this call was paid for (kernel job record id); lets cost sum per job.
     job_id: str | None = None
+    # Provider-supplied wait (seconds) from a rate-limited or overloaded response; drives cooldowns.
+    retry_after_s: float | None = None
 
     @property
     def usage_source(self) -> Literal["reported", "estimated", "mixed", "none"]:
@@ -67,6 +69,8 @@ class LLMCallRecord:
             raise ValueError("invalid LLM usage source")
         if not self.finish_reason.strip():
             raise ValueError("LLM usage finish_reason must be non-empty")
+        if self.retry_after_s is not None and not 0 <= self.retry_after_s <= 86_400 * 7:
+            raise ValueError("LLM usage retry_after_s must be between 0 and 7 days")
         if self.cost_usd is not None and self.cost_usd < 0:
             raise ValueError("LLM usage cost_usd must be non-negative")
         for name, value, maximum in (
