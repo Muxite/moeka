@@ -88,15 +88,12 @@ def test_surface_covers_every_task8_declaration(name, registered_tools):
         assert got <= surface, f"{name} {params!r}"
 
 
-def test_mcp_and_bg_shell_and_image_surfaces():
-    from nanobot.agent.tools.bg_shell import BackgroundShellTool
+def test_mcp_and_image_surfaces():
     from nanobot.agent.tools.image_generation import ImageGenerationTool
     from nanobot.agent.tools.mcp import MCPPromptWrapper, MCPResourceWrapper, MCPToolWrapper
 
     for cls in (MCPToolWrapper, MCPResourceWrapper, MCPPromptWrapper):
         assert cls.__new__(cls).capability_surface() == frozenset({"mcp.call", "net.fetch"})
-    bg = BackgroundShellTool.__new__(BackgroundShellTool)
-    assert bg.capability_surface() == frozenset({"exec.run", "exec.session_input"})
     img = ImageGenerationTool.__new__(ImageGenerationTool)
     assert img.capability_surface() == frozenset({"fs.read", "net.fetch"})
 

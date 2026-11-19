@@ -37,8 +37,6 @@ Moeka-specific deviations from upstream nanobot:
   with backup and verification. A legacy `<workspace>/sessions.db` is only warned about; moving it is
   `nanobot sessions migrate`. Legacy `.jsonl` sessions are imported once and renamed `*.jsonl.imported`;
   `SqliteSessionStore.dump_jsonl(key)` exports the old format.
-- **`bg_shell` is gated off the auto-loader** — `BackgroundShellTool.enabled()` returns False; nothing wires a
-  `BackgroundProcessRegistry`, so it is dormant.
 - **Lazy `Config` / `ToolsConfig` model_rebuild** — `nanobot/config/schema.py` (`_resolve_tool_config_refs`,
   `Config.__init__`) and `load_config` retry forward-ref resolution to survive circular-import order.
 - **Flat workspace layout** — `AgentDefaults.workspace` defaults to `~/.nanobot` (the state home is the workspace),

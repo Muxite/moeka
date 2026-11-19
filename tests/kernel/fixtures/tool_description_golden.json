@@ -81,40 +81,6 @@
       "additionalProperties": false
     }
   },
-  "bg_shell": {
-    "description": "Start, inspect, and stop background shell commands. Use action=start for any task expected to take more than ~10s (downloads, builds, dd, long rsync). Returns a task_id immediately; the agent is re-woken automatically when the task exits, so you can announce completion to the user without being prompted. Use action=tail to check progress when the user asks how it's going. Use action=list to see your active background work.",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "action": {
-          "type": "string",
-          "description": "One of: start | status | tail | list | kill"
-        },
-        "command": {
-          "type": "string",
-          "description": "Shell command to run (action=start only)"
-        },
-        "label": {
-          "type": "string",
-          "description": "Short human-readable label for status/list output (action=start only)"
-        },
-        "task_id": {
-          "type": "string",
-          "description": "Task id (action=status|tail|kill)"
-        },
-        "max_chars": {
-          "type": "integer",
-          "description": "Tail size in characters (action=tail). Default 4000.",
-          "minimum": 200,
-          "maximum": 20000
-        }
-      },
-      "required": [
-        "action"
-      ],
-      "additionalProperties": false
-    }
-  },
   "create_goal": {
     "description": "Create one sustained goal for the current session when Goal Runtime Guidance asks you to record it. Consolidate relevant prior discussion into a durable objective that is self-contained, bounded, safe under repetition, and explicit about completion criteria. Do not retry after a successful creation.",
     "parameters": {

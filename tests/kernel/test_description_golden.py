@@ -49,7 +49,6 @@ def _slim_ctx(tmp: Path):
 
 def collect_tools(tmp: Path) -> dict[str, Any]:
     """Every built-in tool instance, keyed by snapshot name, read from the live classes."""
-    from nanobot.agent.tools.bg_shell import BackgroundShellTool
     from nanobot.agent.tools.image_generation import (
         ImageGenerationTool,
         ImageGenerationToolConfig,
@@ -64,7 +63,6 @@ def collect_tools(tmp: Path) -> dict[str, Any]:
     tools["generate_image"] = ImageGenerationTool(
         workspace=tmp, config=ImageGenerationToolConfig()
     )
-    tools["bg_shell"] = BackgroundShellTool(registry=None)  # type: ignore[arg-type]
     tools["my"] = MyTool(runtime_control=SimpleNamespace(), modify_allowed=True)  # type: ignore[arg-type]
     tools["my[read_only]"] = MyTool(runtime_control=SimpleNamespace(), modify_allowed=False)  # type: ignore[arg-type]
     return tools

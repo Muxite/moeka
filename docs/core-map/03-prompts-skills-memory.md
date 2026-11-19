@@ -64,7 +64,7 @@ The pre-slim `templates/HEARTBEAT.md` was deleted.
 
 | Location | What | Safe? |
 |---|---|---|
-| agent/context.py:295-324 `_behavioral_guidelines()` | "# Working style" block, injected into every main system prompt (agent/context.py:153) | Python edit (out of your edit scope). It tells the model to run long jobs with `exec` + `yield_time_ms` and poll via `exec_session` (both registered); `bg_shell` (not auto-loaded, agent/tools/bg_shell.py:271-275) is deliberately not named, pinned by tests/agent/test_context_builder.py |
+| agent/context.py:295-324 `_behavioral_guidelines()` | "# Working style" block, injected into every main system prompt (agent/context.py:153) | Python edit (out of your edit scope). It tells the model to run long jobs with `exec` + `yield_time_ms` and poll via `exec_session` (both registered); `bg_shell` (removed) is not named, pinned by tests/agent/test_context_builder.py |
 | agent/context.py:199-204 | `[Archived Context Summary]` wrapper | Python; tests assert it (tests/agent/test_context_builder.py:388,406) |
 | agent/context.py:156-162 | `# Current Project` block when the project workspace differs from the agent workspace | Python |
 | agent/loop.py:2178-2187 | Planning-step system prompt and `[Planning note ...]` prefix (only with `planning: true`) | Python |

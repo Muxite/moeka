@@ -9,8 +9,7 @@ The registered tool set of the slim core is pinned by `tests/agent/test_register
 `apply_patch, ask_user, create_goal, edit_file, exec, exec_session, find_files, grep, list_dir,
 list_exec_sessions, list_sessions, read_file, read_session, search_sessions, send_session_message, spawn,
 update_goal, web_fetch, web_search, write_file`, plus `my` (registered manually by `AgentLoop`,
-agent/loop.py:694-704). `generate_image` exists but is off by default; `bg_shell` exists but is never
-auto-loaded. The pre-slim `cron`, `message` and `run_cli_app` tools were removed.
+agent/loop.py:694-704). `generate_image` exists but is off by default (`bg_shell` was removed). The pre-slim `cron`, `message` and `run_cli_app` tools were removed.
 
 ## 1. Discovery, registration, scoping, execution
 
@@ -40,14 +39,12 @@ exec, exec_session, list_exec_sessions, web_search, web_fetch are `{"core","suba
 (agent/tools/filesystem.py:1149; agent/tools/apply_patch.py:80; agent/tools/search.py:223,823;
 agent/tools/shell.py:247; agent/tools/exec_session.py:558,724; agent/tools/web.py:366,1140). Every other tool
 has no `_scopes` line and is core only, so subagents do NOT get: spawn, ask_user, my, create_goal,
-update_goal, generate_image, list_sessions, send_session_message, search_sessions, read_session, bg_shell.
+update_goal, generate_image, list_sessions, send_session_message, search_sessions, read_session.
 Scope `"memory"` has no loader caller (grep for `scope="memory"` finds nothing); Dream builds its own
 four-tool registry by hand (agent/memory.py:667-708).
 
 **Special cases.** `my` (MyTool) is discovered by the loader but agent/loop.py:694-704 also registers it
-manually with `modify_allowed=tools_config.my.allow_set`, subject to the same allow/deny. `bg_shell` is never
-auto-loaded: `enabled()` returns False (agent/tools/bg_shell.py:271-275) and nothing else in `nanobot/`
-constructs `BackgroundShellTool` (grep), so it is dormant. MCP wrappers (`MCPToolWrapper`,
+manually with `modify_allowed=tools_config.my.allow_set`, subject to the same allow/deny. MCP wrappers (`MCPToolWrapper`,
 `MCPResourceWrapper`, `MCPPromptWrapper`) are `_plugin_discoverable = False`
 (the `_plugin_discoverable = False` attribute lines, agent/tools/mcp.py:512,601,763,867) and are registered by the MCP connection code, not the loader.
 
@@ -146,7 +143,6 @@ behaviour; "Do not change" = names/keys/types/enums/required/error marker phrase
 | read_session | agent/tools/sessions.py:388 | agent/tools/sessions.py:361-375 | session_key str* (1..512; or `@handle`), query str<=500 | JSON {notice, updated_at, query, messages[...], session_key/handle...} | needs `ctx.sessions` | not found, bad @handle, query `*`/`.*` rejected (agent/tools/sessions.py:418-422) | Safe: description. |
 | list_sessions | agent/tools/session_messages.py:84 | agent/tools/session_messages.py:62 (empty) | none | JSON list of `@handle` strings (excluding current) | needs sessions | `session context is unavailable` (agent/tools/session_messages.py:90) | Safe: description. |
 | send_session_message | agent/tools/session_messages.py:156 | agent/tools/session_messages.py:102-114 | to str*, content str*, expect_reply bool*, reply_timeout_seconds int 5-60 (needed when expect_reply true) | ack text | tools.maxSessionMessagesPerMinute=6 (config/schema.py:412); needs sessions+bus | SessionMessageError -> ToolResult.error (agent/tools/session_messages.py:199-200) | Safe: description; it also injects per-turn runtime text "Reply with send_session_message." (agent/tools/session_messages.py:173-175): keep the name in sync. |
-| bg_shell | agent/tools/bg_shell.py:282 | agent/tools/bg_shell.py:239-254 | action str* (start/status/tail/list/kill, NOT an enum), command, label, task_id, max_chars int 200-20000 | text lines | none | DORMANT: `enabled()` is False (agent/tools/bg_shell.py:271-275), never registered | Do not spend effort here; any edit has no runtime effect. |
 | mcp_<server>_<tool> (dynamic) | the server's `tool_def.description` or its name, capped at 2000 chars with `…` and control chars (except `\n`, `\t`) stripped by `sanitize_description` (agent/tools/mcp.py:613) | server `inputSchema` run through `_normalize_schema_for_openai`, then a copy with every `description` value sanitised (`sanitize_schema_descriptions`; server schema never mutated) (agent/tools/mcp.py:501,614-615) | whatever the MCP server declares | server text with the untrusted-content banner as a leading line (security/untrusted.py `mark_untrusted`; for image results the banner is on the JSON `text` field so the payload stays valid JSON; server `isError` text is bannered too); images saved as artifacts with a `next_step` note (agent/tools/mcp.py:578-595) | tools.mcpServers.<name>.{type, command, args, env, cwd, url, headers, tool_timeout=30, enabled_tools=["*"]} (config/schema.py:375-387) | timeout -> `(MCP tool call timed out after Ns)` (agent/tools/mcp.py:641-644); cancelled (agent/tools/mcp.py:646-652); transient retry once (agent/tools/mcp.py:661-667) | Names are `mcp_{server}_{tool}` sanitized to [A-Za-z0-9_-] and capped at 64 chars with an 8-hex sha1 suffix (agent/tools/mcp.py:181-202,612). Resource tools `mcp_{server}_resource_{name}` (agent/tools/mcp.py:774) and prompt tools `mcp_{server}_prompt_{name}` (agent/tools/mcp.py:878) are read-only. Descriptions come from the server (sanitised as above): edit the MCP server, not this repo. Resource and prompt wrappers also banner their text results and sanitise descriptions/prompt-argument descriptions. Known limit: zero-width and bidi format characters (Unicode category Cf, e.g. U+200B-U+200F, U+202A-U+202E, U+2066-U+2069) are NOT stripped from descriptions (a possible injection-hiding vector), and the cap yields 2001 chars (2000 plus `…`). |
 
 Not tools (do not treat as tools): `runtime_control.py` (RuntimeControl protocol used by `my`), `file_state.py`
@@ -154,7 +150,7 @@ Not tools (do not treat as tools): `runtime_control.py` (RuntimeControl protocol
 `_windows_job.py`, `execution.py` (unused copy of the run loop).
 
 Discovered class list (23, verified by running `ToolLoader().discover()` in the Docker test image; the pre-slim
-26 minus Cron, Message, CliApps): ApplyPatch, AskUser, BackgroundShell, CreateGoal, EditFile, ExecSession, Exec,
+26 minus Cron, Message, CliApps): ApplyPatch, AskUser, CreateGoal, EditFile, ExecSession, Exec,
 FindFiles, Grep, ImageGeneration, ListDir, ListExecSessions, ListSessions, My, ReadFile, ReadSession,
 SearchSessions, SendSessionMessage, Spawn, UpdateGoal, WebFetch, WebSearch, WriteFile.
 
@@ -333,7 +329,7 @@ Test map (tool tests live under `tests/tools/`, a few under `tests/agent/`):
   test_read_enhancements.py, test_apply_patch_tool.py, test_search_tools.py, test_exec_security.py,
   test_exec_allow_patterns.py, test_exec_env.py, test_exec_platform.py, test_exec_session_tools.py, test_sandbox.py,
   test_web_fetch_security.py, test_web_fetch_jina_privacy.py, test_web_fetch_url_sanitization.py,
-  test_image_generation_tool.py, test_bg_shell.py, test_session_messages_tool.py, test_mcp_tool.py, test_mcp_probe.py,
+  test_image_generation_tool.py, test_session_messages_tool.py, test_mcp_tool.py, test_mcp_probe.py,
   test_mcp_oauth.py; tests/agent/tools/: test_long_task.py, test_self_tool.py, test_sessions.py,
   test_subagent_tools.py, test_runtime_control.py; runner execution: tests/agent/test_runner_tool_execution.py,
   tests/agent/test_runner_safety.py.

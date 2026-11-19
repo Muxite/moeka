@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from nanobot.agent.tools.base import Tool
-from nanobot.agent.tools.bg_shell import BackgroundShellTool
 from nanobot.agent.tools.context import ToolContext
 from nanobot.agent.tools.exec_session import ExecSessionManager
 from nanobot.agent.tools.image_generation import ImageGenerationTool
@@ -185,16 +184,6 @@ def test_image_generation_declares_net_and_reference_reads():
         _req("fs.read", "b.png"),
         _req("net.fetch", "image_generation"),
     ]
-
-
-def test_bg_shell_start_is_exec_run_and_kill_is_session_input():
-    tool = BackgroundShellTool.__new__(BackgroundShellTool)
-    assert tool.capabilities({"action": "start", "command": "make"}) == [_req("exec.run", "make")]
-    assert tool.capabilities({"action": "kill", "task_id": "t1"}) == [
-        _req("exec.session_input", "t1"),
-    ]
-    assert tool.capabilities({"action": "status", "task_id": "t1"}) == []
-    assert tool.capabilities({"action": "list"}) == []
 
 
 def _session() -> SimpleNamespace:

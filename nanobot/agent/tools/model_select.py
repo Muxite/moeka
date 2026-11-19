@@ -12,7 +12,6 @@ from nanobot.agent.tools.context import (
 from nanobot.agent.tools.runtime_control import RuntimeControl
 from nanobot.config.schema import ModelRoutingConfig
 
-_GPU_API_BASE = "http://127.0.0.1:11437/v1"
 _GPU_MODEL = "gpt-oss:20b"
 
 

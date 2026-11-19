@@ -36,7 +36,7 @@ from nanobot.kernel.manifest import compute_descriptions_hash, compute_version_h
 
 # Built-in tools whose description now lives in a data file.
 MIGRATED = {
-    "apply_patch", "ask_user", "bg_shell", "create_goal", "defer_action", "edit_file",
+    "apply_patch", "ask_user", "create_goal", "defer_action", "edit_file",
     "exec_session", "find_files", "generate_image", "grep", "list_dir",
     "list_exec_sessions", "list_sessions", "read_file", "read_session",
     "search_sessions", "send_session_message", "spawn", "update_goal", "web_fetch",
@@ -49,7 +49,6 @@ DYNAMIC = {"exec", "my"}
 def _builtin_classes() -> dict[str, type[Tool]]:
     from nanobot.agent.tools.apply_patch import ApplyPatchTool
     from nanobot.agent.tools.ask import AskUserTool
-    from nanobot.agent.tools.bg_shell import BackgroundShellTool
     from nanobot.agent.tools.defer import DeferActionTool
     from nanobot.agent.tools.exec_session import ExecSessionTool, ListExecSessionsTool
     from nanobot.agent.tools.filesystem import (
@@ -70,7 +69,7 @@ def _builtin_classes() -> dict[str, type[Tool]]:
 
     return {
         "apply_patch": ApplyPatchTool, "ask_user": AskUserTool,
-        "bg_shell": BackgroundShellTool, "create_goal": CreateGoalTool,
+        "create_goal": CreateGoalTool,
         "defer_action": DeferActionTool, "edit_file": EditFileTool,
         "exec_session": ExecSessionTool, "find_files": FindFilesTool,
         "generate_image": ImageGenerationTool, "grep": GrepTool, "list_dir": ListDirTool,

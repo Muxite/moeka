@@ -223,7 +223,6 @@ def test_tool_base_io_defaults_to_none():
 @pytest.mark.parametrize("module, cls_name, required", [
     ("nanobot.agent.tools.shell", "ExecTool", {"exec"}),
     ("nanobot.agent.tools.exec_session", "ExecSessionTool", {"exec"}),
-    ("nanobot.agent.tools.bg_shell", "BackgroundShellTool", {"exec"}),
     ("nanobot.agent.tools.web", "WebSearchTool", {"network"}),
     ("nanobot.agent.tools.web", "WebFetchTool", {"network"}),
     ("nanobot.agent.tools.filesystem", "ReadFileTool", {"read-workspace"}),
