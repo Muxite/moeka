@@ -17,7 +17,10 @@ Rules, in order:
    cools it down until the provider's reset hint, ``timeout`` and ``bad_output`` allow
    one escalation to another route, ``blocked`` and ``error`` only skip the route for
    this request.
-4. An attempt ceiling bounds retries. When every eligible route is cooling down the
+4. Weekly tranches (``route_pacing``) pace each subscription route: routes ahead of pace
+   are ordered last, the end of a tranche is reserved for ``high`` priority requests, and a
+   paced-out route defers routine work to the next tranche.
+5. An attempt ceiling bounds retries. When every eligible route is cooling down the
    decision is ``defer`` (queue until ``retry_at``), never a silent paid fallback.
 """
 
@@ -28,11 +31,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
+from nanobot.kernel.route_pacing import Pacer
+
 FailureClass = Literal[
     "auth_missing", "rate_limited", "timeout", "bad_output", "blocked", "error"
 ]
 Mode = Literal["direct", "delegate", "defer", "stop"]
 Privacy = Literal["private", "public"]
+Priority = Literal["routine", "high"]
 
 FAILURE_CLASSES: frozenset[str] = frozenset(
     {"auth_missing", "rate_limited", "timeout", "bad_output", "blocked", "error"}
@@ -88,6 +94,7 @@ class RouteRequest:
     needs: frozenset[str] = frozenset({"text"})
     privacy: Privacy = "public"
     allow_paid: bool = False
+    priority: Priority = "routine"
     # Earlier attempts for this request, oldest first: (route name, failure class).
     prior_failures: tuple[tuple[str, str], ...] = ()
 
@@ -123,6 +130,9 @@ class RouteBoard:
     def __init__(self, clock: Callable[[], float] = time.time) -> None:
         self._clock = clock
         self._health: dict[str, _Health] = {}
+
+    def now(self) -> float:
+        return self._clock()
 
     def _get(self, route: str) -> _Health:
         return self._health.setdefault(route, _Health())
@@ -179,7 +189,9 @@ class RoutePolicy:
     ) -> RoutePolicy:
         return cls({r.name: r for r in routes}, dict(defaults or {}), max_attempts)
 
-    def decide(self, req: RouteRequest, board: RouteBoard) -> RouteDecision:
+    def decide(
+        self, req: RouteRequest, board: RouteBoard, pacer: Pacer | None = None
+    ) -> RouteDecision:
         reasons: list[str] = []
         if len(req.prior_failures) >= self.max_attempts:
             return RouteDecision("stop", None, ("attempt_ceiling",))
@@ -206,6 +218,8 @@ class RoutePolicy:
 
         usable: list[Route] = []
         waits: list[float] = []
+        ahead: set[str] = set()
+        now = board.now()
         for route in capable:
             if board.disabled(route.name):
                 reasons.append(f"disabled:{route.name}")
@@ -215,6 +229,15 @@ class RoutePolicy:
                 reasons.append(f"cooldown:{route.name}")
                 waits.append(until)
             else:
+                pace = pacer.state(route.name, now) if pacer is not None else None
+                if pace is not None and req.priority == "routine":
+                    if not pace.routine_open:
+                        reasons.append(f"paced_out:{route.name}")
+                        waits.append(pace.next_tranche_at)
+                        continue
+                    if pace.ahead:
+                        ahead.add(route.name)
+                        reasons.append(f"ahead_of_pace:{route.name}")
                 usable.append(route)
 
         considered = tuple(r.name for r in capable)
@@ -226,7 +249,7 @@ class RoutePolicy:
 
         # 2. default order for the family, then free before paid, then declared order
         order = {n: i for i, n in enumerate(self.defaults.get(req.task_family, ()))}
-        usable.sort(key=lambda r: (order.get(r.name, len(order)), r.paid))
+        usable.sort(key=lambda r: (r.name in ahead, order.get(r.name, len(order)), r.paid))
         pick = usable[0]
         if req.prior_failures:
             reasons.append("escalated")
