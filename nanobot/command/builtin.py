@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -1034,8 +1035,8 @@ async def cmd_history(ctx: CommandContext) -> OutboundMessage:
     )
 
 
-def format_jobs(store: Any, arg: str) -> str:
-    """Text for ``/jobs`` (recent list) or ``/jobs <id>`` (one job's history)."""
+def format_jobs(store: Any, arg: str, cost: Callable[[str], str | None] | None = None) -> str:
+    """Text for ``/jobs`` (recent list) or ``/jobs <id>`` (one job's history and cost)."""
     arg = arg.strip()
     if arg:
         job = store.get(arg) or next(
@@ -1046,6 +1047,9 @@ def format_jobs(store: Any, arg: str) -> str:
         lines = [f"Job {job.id} [{job.state.value}] {job.role or 'chat'}: {job.request_text[:200]}"]
         if job.refs:
             lines.append("Refs: " + ", ".join(f"{k}={v}" for k, v in sorted(job.refs.items())))
+        spent = cost(job.id) if cost is not None else None
+        if spent:
+            lines.append(f"Cost: {spent}")
         for e in store.history(job.id):
             who = f" {e.side.value}:{e.cause}" if e.side else ""
             lines.append(f"{e.ts[11:19]} {e.state.value}{who} {e.detail[:160]}".rstrip())
@@ -1063,13 +1067,38 @@ def format_jobs(store: Any, arg: str) -> str:
     return "\n".join(out) + "\nUse /jobs <id> for the full history."
 
 
+def _job_cost_line(loop: Any, jobs: Any) -> Callable[[str], str | None]:
+    """Cost text for a job, or None when the usage store is not reachable (never raises)."""
+    def cost(job_id: str) -> str | None:
+        try:
+            from nanobot.kernel.job_cost import summarize
+            from nanobot.llm_usage import get_llm_usage_store
+
+            env = getattr(loop, "env", None)
+            data_dir = env.paths.data_dir if env is not None else None
+            manager = getattr(loop, "worker_manager", None)
+            db = getattr(manager, "_db", None)
+            lock = getattr(manager, "_lock", None)
+            store = get_llm_usage_store(data_dir=data_dir)
+            if lock is not None:
+                with lock:
+                    return summarize(jobs, store, job_id, db).line()
+            return summarize(jobs, store, job_id, db).line()
+        except Exception:  # cost is a convenience; /jobs must still answer
+            return None
+    return cost
+
+
 async def cmd_jobs(ctx: CommandContext) -> OutboundMessage:
     """Show the durable job record (spec 015).
 
     Usage: /jobs [id]
     """
     store = getattr(ctx.loop, "job_store", None)
-    text = "Job records are unavailable." if store is None else format_jobs(store, ctx.args)
+    text = (
+        "Job records are unavailable." if store is None
+        else format_jobs(store, ctx.args, _job_cost_line(ctx.loop, store))
+    )
     return OutboundMessage(
         channel=ctx.msg.channel, chat_id=ctx.msg.chat_id, content=text,
         metadata={**dict(ctx.msg.metadata or {}), "render_as": "text"},
