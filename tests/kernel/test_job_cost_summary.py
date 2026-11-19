@@ -44,6 +44,7 @@ def world(tmp_path: Path):
     jobs.close()
 
 
+@pytest.mark.fr("SC-020")
 def test_parent_cost_includes_its_calls_and_its_workers(world) -> None:
     jobs, usage, workers, parent, worker, other = world
     usage.record(_call(parent.id, 100, 0.01))
@@ -66,6 +67,7 @@ def test_a_job_with_no_spend_reads_as_zero(world) -> None:
     assert summarize(jobs, usage, parent.id, None).line().startswith("$0.0000")
 
 
+@pytest.mark.fr("SC-020")
 def test_unpriced_calls_are_counted_not_hidden(world) -> None:
     jobs, usage, workers, parent, *_ = world
     usage.record(_call(parent.id, 100, None))
@@ -78,6 +80,7 @@ def test_descendants_are_bounded(world) -> None:
     assert descendants(jobs, parent.id) == [worker.id]
 
 
+@pytest.mark.fr("SC-020")
 def test_jobs_command_shows_cost_for_one_job(world) -> None:
     jobs, usage, workers, parent, *_ = world
     usage.record(_call(parent.id, 100, 0.01))

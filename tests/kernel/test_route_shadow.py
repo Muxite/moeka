@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from nanobot.kernel.route_pacing import DAY_S, WEEK_S, Tranche
 from nanobot.kernel.route_policy import Route, RoutePolicy
 from nanobot.kernel.route_shadow import ShadowCall, replay
@@ -38,6 +40,7 @@ def test_policy_would_have_moved_off_a_route_that_just_rate_limited():
     assert s.by_reason()["cooldown"] == 1
 
 
+@pytest.mark.fr("SC-022")
 def test_missing_login_disables_the_route_for_the_rest_of_the_replay():
     calls = [_call(1, "claude", "repo", error_kind="auth")] + [
         _call(t, "claude", "repo") for t in (5, 6)

@@ -115,3 +115,39 @@ How this file works:
 - Given a version I marked with `/stable`
 - When I run `/revert`, or three boots of one commit fail within ten minutes
 - Then moeka returns to the newest stable mark, and a healthy boot resets the count.
+
+## Cost and routing
+
+**SC-020 Every job shows what it cost.**
+- Given a job made model calls and started workers
+- When I open it with `/jobs <id>`
+- Then I see its requests, tokens and dollars, including what its workers used. Calls with no known price
+  are counted as unpriced, not dropped, and subscription use shows tokens next to a zero dollar figure.
+
+**SC-021 A rate-limited or over-pace route gives way to another one.**
+- Given a model route answered "rate limited" and said when it resets, or is running ahead of an even pace
+  through its weekly (or other) allowance
+- When the next request arrives
+- Then moeka uses another route that costs nothing extra, or queues the request until the reset. The end of
+  each allowance period is kept for hard items. It never moves to a paid route by itself. Worker backends
+  are covered by SC-010 and are not swapped.
+
+**SC-022 A missing login switches that route off, once.**
+- Given a route's login or key is gone or expired
+- When a call to it fails with "not logged in" or an invalid key
+- Then that route is skipped until I fix it, the job names the route and the cause, and moeka does not
+  retry it in a loop.
+
+**SC-025 Private footage stays off free tiers that train on inputs.**
+- Given footage or text I marked private
+- When moeka picks a route for a call that includes it
+- Then only routes that do not train on inputs are eligible. If none is allowed, the job waits and tells me
+  why.
+
+**SC-026 A paid route is used only when I allowed it.**
+- Given every route that costs nothing extra is cooling down or switched off
+- When a request has not been allowed to spend money
+- Then it is queued with the time it will retry, and a retry never turns on paid spend.
+
+Approved, not yet built (added here when each has a test): SC-023 an overdue or interrupted Wonhee delivery
+is flagged; SC-024 an unknown position in a video is looked at by a cheap vision model, not guessed.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from nanobot.kernel.route_pacing import DAY_S, MONTH_S, WEEK_S, Pacer, Tranche
 from nanobot.kernel.route_policy import Route, RouteBoard, RoutePolicy, RouteRequest
 
@@ -42,6 +44,7 @@ def test_on_pace_keeps_family_default():
     assert POLICY.decide(REQ, board, pacer).route == "claude"
 
 
+@pytest.mark.fr("SC-021")
 def test_ahead_of_pace_route_is_ordered_after_on_pace_ones():
     now = ANCHOR + WEEK_S * 0.2
     ledger, pacer, board = _setup(now)
@@ -59,6 +62,7 @@ def test_ahead_route_still_serves_when_it_is_the_only_one():
     assert only.decide(REQ, board, pacer).route == "claude"
 
 
+@pytest.mark.fr("SC-021")
 def test_reserve_is_kept_for_high_priority_work():
     now = ANCHOR + WEEK_S * 0.9
     ledger, pacer, board = _setup(now)

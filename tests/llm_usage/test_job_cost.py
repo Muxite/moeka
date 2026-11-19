@@ -30,6 +30,7 @@ def _call(job_id: str | None, tokens_in: int, cost: float | None = None) -> LLMC
     )
 
 
+@pytest.mark.fr("SC-020")
 def test_cost_sums_per_job_and_leaves_other_jobs_alone(tmp_path: Path) -> None:
     store = LLMUsageStore(tmp_path / "u.sqlite3")
     store.record(_call("job-a", 100, 0.01))
@@ -77,6 +78,7 @@ def test_context_binding_nests_and_restores() -> None:
     assert current_llm_usage_job_id() is None
 
 
+@pytest.mark.fr("SC-020")
 async def test_job_hook_binds_the_job_for_the_run_and_releases_it(tmp_path: Path) -> None:
     store = JobStore(tmp_path / "jobs.sqlite3")
     job = store.open_job(session_key="s", request_text="trim the clip")

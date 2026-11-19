@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from nanobot.kernel.route_policy import (
     Route,
     RouteBoard,
@@ -48,6 +50,7 @@ def test_family_default_wins_and_free_beats_paid():
     assert "family:short_json" in d.reasons
 
 
+@pytest.mark.fr("SC-026")
 def test_paid_route_needs_explicit_allowance():
     board, _ = _board()
     board.report("groq", "rate_limited", retry_after_s=120)
@@ -58,6 +61,7 @@ def test_paid_route_needs_explicit_allowance():
     assert paid.route == "anthropic"
 
 
+@pytest.mark.fr("SC-025")
 def test_private_footage_never_reaches_a_free_tier_that_trains():
     board, _ = _board()
     d = POLICY.decide(
@@ -77,6 +81,7 @@ def test_missing_capability_stops_with_reason():
     assert (d.mode, d.reasons[0]) == ("stop", "no_capable_route")
 
 
+@pytest.mark.fr("SC-022")
 def test_auth_missing_disables_until_enabled():
     board, _ = _board()
     board.report("claude", "auth_missing")
@@ -88,6 +93,7 @@ def test_auth_missing_disables_until_enabled():
     assert POLICY.decide(req, board).route == "claude"
 
 
+@pytest.mark.fr("SC-021")
 def test_rate_limit_cools_down_then_recovers():
     board, clock = _board()
     board.report("groq", "rate_limited", retry_after_s=30)
@@ -106,6 +112,7 @@ def test_rate_limit_without_hint_uses_default_cooldown_and_caps_large_hints():
     assert board.cooldown_until("local") == clock.t + 24 * 3600
 
 
+@pytest.mark.fr("SC-021")
 def test_other_route_serves_while_one_cools_down():
     board, _ = _board()
     board.report("groq", "rate_limited", retry_after_s=300)
@@ -140,6 +147,7 @@ def test_attempt_ceiling():
     assert (d.mode, d.reasons) == ("stop", ("attempt_ceiling",))
 
 
+@pytest.mark.fr("SC-026")
 def test_retry_never_enables_paid_spend():
     board, _ = _board()
     board.report("groq", "rate_limited", retry_after_s=60)
