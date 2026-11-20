@@ -208,6 +208,16 @@ class ModelRoutingConfig(Base):
     first_output_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
 
 
+class RoutePolicyConfig(Base):
+    """Shadow mode for the deterministic route policy (``nanobot/kernel/route_policy.py``).
+
+    With ``shadow`` on, each turn appends the policy's decision beside the live provider to
+    ``<workspace>/route_shadow.jsonl``. It never changes what runs.
+    """
+
+    shadow: bool = False
+
+
 class AgentDefaults(Base):
     """Default agent configuration."""
 
@@ -813,6 +823,11 @@ class Config(BaseSettings):
         default_factory=ModelRoutingConfig,
         validation_alias=AliasChoices("modelRouting", "model_routing"),
         serialization_alias="modelRouting",
+    )
+    route_policy: RoutePolicyConfig = Field(
+        default_factory=RoutePolicyConfig,
+        validation_alias=AliasChoices("routePolicy", "route_policy"),
+        serialization_alias="routePolicy",
     )
     api: ApiConfig = Field(default_factory=ApiConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)

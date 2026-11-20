@@ -337,6 +337,7 @@ class AgentLoop:
         provider_signature: tuple[object, ...] | None = None,
         model_presets: dict[str, ModelPresetConfig] | None = None,
         model_routing: ModelRoutingConfig | None = None,
+        route_shadow_path: Path | None = None,
         preset_catalog_loader: preset_helpers.PresetCatalogLoader | None = None,
         model_preset: str | None = None,
         dream_model_preset: str | None = None,
@@ -405,6 +406,11 @@ class AgentLoop:
         self._runtime_model_publisher = runtime_model_publisher
         self.workspace = workspace
         self.model_routing = model_routing or ModelRoutingConfig()
+        self.route_shadow = None
+        if route_shadow_path is not None:
+            from nanobot.kernel.route_shadow_log import ShadowLogger
+
+            self.route_shadow = ShadowLogger(route_shadow_path)
         initial_model = model or provider.get_default_model()
         self.max_iterations = (
             max_iterations if max_iterations is not None else defaults.max_tool_iterations
@@ -765,6 +771,9 @@ class AgentLoop:
             tools_config=config.tools,
             model_presets=preset_helpers.configured_model_presets(config),
             model_routing=config.model_routing,
+            route_shadow_path=(
+                workspace / "route_shadow.jsonl" if config.route_policy.shadow else None
+            ),
             model_preset=(
                 route_name
                 if config.model_routing.enabled and route_name != "default"
@@ -1506,6 +1515,11 @@ class AgentLoop:
         except (InstanceError, OSError, ValueError):
             usage_instance_uuid = None
 
+        if self.route_shadow is not None:
+            self.route_shadow.observe(
+                provider=getattr(runtime.provider, "provider_name", None),
+                model=runtime.model,
+            )
         if self.planning:
             await self._maybe_plan(transcript_input)
         try:
