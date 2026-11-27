@@ -2,7 +2,7 @@
 
 <img src="./images/moeka-hero.svg" alt="Moeka, the relationship layer: it remembers what you want, briefs a stronger agent, follows up and brings the result back." width="100%">
 
-**The persistent point of contact for your work. Strong agents do the hard part; Moeka keeps your intent from getting lost.**
+**Your Wonhee content coworker, and the persistent point of contact for your work. Strong agents do the hard part; Moeka keeps your intent from getting lost and checks that what you asked for is delivered.**
 
 [Get started](#get-started) · [What Moeka is](#what-moeka-is) · [Why Moeka](#why-moeka) · [Use cases](#put-moeka-to-work) · [Experimental RSI](#the-frontier-experimental-rsi) · [Documentation](#explore-moeka)
 
@@ -13,7 +13,7 @@
 
 </div>
 
-Moeka is the one assistant you keep talking to. It remembers what you want, briefs a stronger agent such as Claude Code or Codex, follows up, and brings the result back to your browser, terminal or chat. It does not need to be the smartest agent in the loop. It needs to be the one that never loses your intent between you and the agents that do the technical work.
+Moeka is the one assistant you keep talking to. It remembers what you want, gets images and videos made through the Wonhee bridge and checks they are delivered on time, briefs a stronger agent such as Claude Code or Codex for repository work, follows up, and brings the result back to your browser, terminal or chat. It does not need to be the smartest agent in the loop. It needs to be the one that never loses your intent between you and the agents that do the technical work.
 
 **The ambition: make every conversation useful today, and turn useful work into reusable capability for tomorrow.** Run one personal assistant, a team of specialized instances, or embed the same agent engine in your own application.
 
@@ -46,7 +46,13 @@ flowchart LR
 - **Workers keep their own limits.** A stronger agent does not silently get broader access than the task needs. Moeka's file wall has separate read and write grants, `.env` files stay unreadable, and Moeka cannot rewrite its own source.
 - **You can always roll it back.** `/stable` marks a known-good version. `/revert` returns to it, and a boot guard does so on its own after repeated failed starts.
 
-**Where this stands.** Built: the runtime and memory, the job record, access grants, owner revert, the Wonhee bridge, a proactive notifier with system-built dead-turn reports, and a worker adapter that starts, resumes, watches and stops Claude Code and Codex sessions (separate accounts, never swapped, sandboxed, opt-in per backend). Quiet-time review asks you before anything new is built, and a new skill needs proof of reuse or your approval. Not built yet: moeka drafting playbooks and small tools by itself, and per-role access grants. Details: [operating Moeka](./docs/operator.md) and the [central plan](./specs/015-central-plan/spec.md). Moeka's core can keep improving, as long as it keeps doing this job.
+**Where this stands.** Moeka's one tested role is the Wonhee content coworker with verified delivery:
+- **Delivery is verified.** Each Wonhee image or video gets a delivery record with an expected-by time (15 minutes by default). An overdue delivery, or one interrupted by a restart, is flagged once by name, and nothing is marked done without a delivered or failed record.
+- **Vision lookups are not guesses.** When an edit depends on a position moeka cannot place, it asks a cheap vision model through `view_media`. Private footage is meant to stay off free tiers that train on inputs; no Gemini key is configured yet, so the `viewer` preset still points at OpenRouter.
+- **Cost is visible.** `/jobs <id>` shows a job's requests, tokens and dollars, workers included. `/quota` records the usage percentages you read off the Claude Code and Codex pages.
+- **Routing is rules, in shadow mode.** A deterministic route policy (capability and privacy filters, cooldowns, per-route pacing over weekly, monthly or daily tranches, paid only when allowed) is built and tested. It logs its decision beside the live route (`routePolicy.shadow`, off by default) and does not yet choose a route itself.
+
+The rest is built and unchanged: the runtime and memory, the job record, access grants, owner revert, a proactive notifier with system-built dead-turn reports, and a worker adapter that starts, resumes, watches and stops Claude Code and Codex sessions (separate accounts, never swapped, sandboxed, opt-in per backend). Quiet-time review asks you before anything new is built, and a new skill needs proof of reuse or your approval. Not built yet: moeka drafting playbooks and small tools by itself, per-role access grants, and a live (not shadow) route policy. Changing your development environment is out of scope. Details: [operating Moeka](./docs/operator.md) and the [central plan](./specs/015-central-plan/spec.md). Moeka's core can keep improving, as long as it keeps doing this job.
 
 ## Why Moeka
 
@@ -92,7 +98,7 @@ These are example workflows to configure and request, with the relevant tools an
 | **A coding delegator** | “Fix the failing export in this project, then tell me what changed and what you checked.” | Moeka remembers the project and your constraints, hands the work to a stronger agent, and returns the summary, checks and artifact. |
 | **A research and document assistant** | “Compare these sources and files, then write a brief with the key tradeoffs.” | Web search and fetch, document processing, and reusable notes. |
 | **A recurring operations assistant** | “Check this project every morning and send me a status update.” | Cron automation, a long-running gateway, and channel delivery. |
-| **A creative project coordinator** | “Send these references to the paired creative agent and bring its output back here.” | The optional Wonhee bridge connects selected Telegram conversations to a paired creative instance with durable intake and delivery tracking. |
+| **A Wonhee content coworker** | “Make these three clips from the references and tell me if any is late.” | The optional Wonhee bridge connects selected Telegram conversations to a paired creative instance with durable intake, a delivery log with expected-by times, and a message when a delivery is overdue or interrupted. |
 | **An agent-powered application backend** | Build a document assistant, coaching workflow, or task-specific agent inside your own product. | An embeddable kernel with scoped memory, host-supplied tools, usage accounting, and tracing. |
 
 ### Your agents can specialize without losing their independence
