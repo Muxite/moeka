@@ -320,6 +320,8 @@ class Sentinel:
     medic_started: float = 0.0
     spawns: list[float] = field(default_factory=list)
     gave_up_notified: bool = False
+    awaiting_outcome: bool = False
+    notifier: Callable[[str, dict], None] | None = None
     last_probe_now: float = 0.0
     lock: threading.RLock = field(default_factory=threading.RLock)
     wake: threading.Event = field(default_factory=threading.Event)
@@ -406,6 +408,7 @@ class Sentinel:
         if proc.poll() is not None:
             log.info("event=medic_exited code=%s", proc.returncode)
             self.medic_proc = None
+            self.awaiting_outcome = True  # report on the next round's result
             self.wake.set()  # re-probe right away to see whether it worked
             return
         if self.clock() - self.medic_started > self.config.medic.timeout_s:
@@ -450,6 +453,9 @@ class Sentinel:
         with self.lock:
             self.reap_medic()
             decision = self.decide()
+            if self.awaiting_outcome and decision != "running":
+                self.awaiting_outcome = False
+                self._notify("recovered" if decision == "ok" else "still_down", self.summary())
             if decision == "spawn":
                 incident = self.write_incident()
                 argv = [a.replace("{incident}", str(incident)) for a in self.config.medic.argv]
@@ -464,23 +470,43 @@ class Sentinel:
                 self.spawns.append(now)
                 self._append_ledger(now, incident)
                 log.warning("event=medic_started pid=%s incident=%s", self.medic_proc.pid, incident.name)
+                self._notify("medic_started", self.summary())
             elif decision == "would_spawn":
                 log.warning("event=would_spawn down=%s", ",".join(c.name for c in self.down_critical()))
             elif decision == "gave_up" and not self.gave_up_notified:
                 self.gave_up_notified = True
                 incident = self.write_incident()
                 log.error("event=gave_up incident=%s", incident.name)
-                self._notify(incident)
+                self._notify("gave_up", self.summary())
             return decision
 
-    def _notify(self, incident: Path) -> None:
+    def summary(self) -> dict:
+        """Closed facts only: configured check names and enum details."""
+        down = [{"name": c.name, "detail": self.states[c.name].detail} for c in self.down_critical()]
+        now = self.clock()
+        return {"down": down, "medics_left_today": max(
+            0, self.config.medic.max_per_day - len([t for t in self.spawns if now - t < DAY_S]))}
+
+    def _notify(self, event: str, facts: dict) -> None:
+        """Tell the owner, off the loop thread, so a slow notifier never delays probes."""
+        payload = {"v": 1, "event": event, **facts}
+        if self.notifier is not None:
+            self.notifier(event, payload)
+            return
         if not self.config.notify_argv:
             return
-        try:
-            subprocess.run(list(self.config.notify_argv), input=incident.read_bytes(),
-                           capture_output=True, timeout=30, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            log.error("event=notify_failed")
+        argv = list(self.config.notify_argv)
+
+        def _send() -> None:
+            try:
+                cp = subprocess.run(argv, input=json.dumps(payload).encode(), capture_output=True,
+                                    timeout=30, check=False)
+                if cp.returncode != 0:
+                    log.error("event=notify_failed code=%s", cp.returncode)
+            except (OSError, subprocess.TimeoutExpired):
+                log.error("event=notify_failed")
+
+        threading.Thread(target=_send, daemon=True).start()
 
     # requests ----------------------------------------------------------------
     def handle(self, raw: bytes) -> dict:

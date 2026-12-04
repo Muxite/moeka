@@ -14,6 +14,8 @@ broken.
 - **Medic:** starts after `fail_after` failed rounds of a critical check, at most one at a
   time, with a cooldown and a daily cap kept on disk. Off (`would_spawn` in the log) until
   `[medic].enabled = true`.
+- **Owner alerts:** `notify_telegram.py` sends medic started, recovered, still down and gave up
+  to the owner through Moeka's bot. Send only; it never reads updates.
 - **Config:** TOML, must be owned by the user and not writable by group or others.
 
 ```bash
