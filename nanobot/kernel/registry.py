@@ -80,7 +80,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 from loguru import logger
 
@@ -156,7 +156,7 @@ class PluginRecord:
     def from_json(cls, data: Any) -> PluginRecord:
         if not isinstance(data, dict):
             raise ValueError("entry is not an object")
-        record = cls(**data)
+        record = cls(**cast("dict[str, Any]", data))
         if record.state not in PLUGIN_STATES:
             raise ValueError(f"unknown state {record.state!r}")
         return record
@@ -203,13 +203,19 @@ class PluginRegistry:
         except OSError as exc:
             raise PluginRegistryError(f"plugin registry {self.path} unreadable: {exc}") from exc
         try:
-            data = json.loads(text)
-            if not isinstance(data, dict) or data.get("schema") != _SCHEMA_VERSION:
+            data: object = json.loads(text)
+            if not isinstance(data, dict):
                 raise ValueError("unknown schema")
-            plugins = data["plugins"]
+            doc = cast("dict[str, Any]", data)
+            if doc.get("schema") != _SCHEMA_VERSION:
+                raise ValueError("unknown schema")
+            plugins: object = doc["plugins"]
             if not isinstance(plugins, dict):
                 raise ValueError("plugins is not an object")
-            records = {name: PluginRecord.from_json(raw) for name, raw in plugins.items()}
+            records = {
+                name: PluginRecord.from_json(raw)
+                for name, raw in cast("dict[str, Any]", plugins).items()
+            }
             if any(name != record.name for name, record in records.items()):
                 raise ValueError("entry key does not match its name")
         except (ValueError, KeyError, TypeError) as exc:
@@ -217,7 +223,9 @@ class PluginRegistry:
         return records
 
     def _save(self, records: dict[str, PluginRecord]) -> None:
-        from nanobot.utils.helpers import _write_text_atomic  # lazy: Ruling C
+        from nanobot.utils.helpers import (
+            _write_text_atomic,  # lazy: Ruling C  # pyright: ignore[reportPrivateUsage]
+        )
 
         payload = {
             "schema": _SCHEMA_VERSION,

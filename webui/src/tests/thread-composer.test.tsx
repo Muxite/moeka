@@ -557,8 +557,8 @@ describe("ThreadComposer", () => {
     fireEvent.focus(context);
     const tooltip = await screen.findByRole("tooltip");
     expect(tooltip).toHaveTextContent("Context 7%");
-    expect(tooltip.parentElement).toHaveClass("rounded-full", "px-2.5", "py-1");
-    expect(tooltip.parentElement).not.toHaveTextContent("Available");
+    expect(tooltip).toHaveClass("rounded-full", "px-2.5", "py-1");
+    expect(tooltip).not.toHaveTextContent("Available");
   });
 
   it("opens an input-token chart with one bar for each logical round", () => {

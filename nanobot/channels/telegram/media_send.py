@@ -122,7 +122,7 @@ async def prepare_local_media(
             out, as_document=False,
             note=f"re-encoded from {_mb(size)} to {_mb(out.stat().st_size)} to fit Telegram's limit",
         )
-        prepared._scratch = scratch
+        prepared._scratch = scratch  # pyright: ignore[reportPrivateUsage]
     if is_video:
         facts = await media_probe.probe(prepared.path)
         if facts is not None:

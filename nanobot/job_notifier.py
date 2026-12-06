@@ -68,7 +68,7 @@ class JobNotifier:
         self._fallback = fallback_target
         self._poll_s = poll_s
         self._wake = asyncio.Event()
-        self._task: asyncio.Task | None = None
+        self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
     # -- lifecycle ------------------------------------------------------------------

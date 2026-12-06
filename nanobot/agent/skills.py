@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -69,7 +70,7 @@ class SkillsLoader:
         builtin_skills_dir: Path | None = None,
         disabled_skills: set[str] | None = None,
         allowed_skills: set[str] | None = None,
-        inline_skills: list | None = None,
+        inline_skills: Sequence[Any] | None = None,
         env: CoreEnvironment | None = None,
         capabilities: Any = None,
         trust: TrustStore | None = None,
@@ -111,9 +112,9 @@ class SkillsLoader:
                 self.inline_skills[str(name)] = skill
 
     @staticmethod
-    def _inline_field(skill: object, key: str, default=None):
+    def _inline_field(skill: object, key: str, default: object = None) -> Any:
         if isinstance(skill, dict):
-            return skill.get(key, default)
+            return cast("dict[str, Any]", skill).get(key, default)
         return getattr(skill, key, default)
 
     def _skill_aliases(self) -> dict[str, str]:

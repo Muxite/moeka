@@ -76,7 +76,7 @@ class WorkerStartTool(_WorkerTool):
     def capabilities(self, params: dict[str, Any]) -> list[Any]:
         return [capability_request("fs.write", params.get("workspace", ""))]
 
-    async def execute(
+    async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
         self, backend: str, workspace: str, request: str, context: str = "", **kwargs: Any,
     ) -> str:
         from nanobot.workers.manager import WorkerError
@@ -133,7 +133,9 @@ class WorkerFollowUpTool(_WorkerTool):
     def capabilities(self, params: dict[str, Any]) -> list[Any]:
         return []
 
-    async def execute(self, job_id: str, message: str, **kwargs: Any) -> str:
+    async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, job_id: str, message: str, **kwargs: Any,
+    ) -> str:
         from nanobot.workers.manager import WorkerError
 
         try:
@@ -190,7 +192,9 @@ class WorkerStopTool(_WorkerTool):
     def capabilities(self, params: dict[str, Any]) -> list[Any]:
         return []
 
-    async def execute(self, job_id: str, **kwargs: Any) -> str:
+    async def execute(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, job_id: str, **kwargs: Any,
+    ) -> str:
         from nanobot.workers.manager import WorkerError
 
         try:

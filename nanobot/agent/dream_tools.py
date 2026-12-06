@@ -19,7 +19,7 @@ from __future__ import annotations
 import shutil
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from nanobot.agent.tools.apply_patch import ApplyPatchTool
 from nanobot.agent.tools.filesystem import EditFileTool, ReadFileTool, WriteFileTool
@@ -40,9 +40,9 @@ class _PendingSkillsMap:
         self._skills_root = skills_root.expanduser().resolve(strict=False)
         self._pending_root = pending_root.expanduser().resolve(strict=False)
         # A target already inside ``skills-pending/`` is written exactly there (no remap).
-        extra = getattr(self, "_extra_write_allowed_dirs", None)
-        if isinstance(extra, list) and self._pending_root not in extra:
-            extra.append(self._pending_root)
+        extra: object = getattr(self, "_extra_write_allowed_dirs", None)
+        if isinstance(extra, list) and self._pending_root not in cast("list[Path]", extra):
+            cast("list[Path]", extra).append(self._pending_root)
 
     def _skill_rel(self, resolved: Path) -> Path | None:
         try:
@@ -52,7 +52,7 @@ class _PendingSkillsMap:
         return rel if rel.parts else None
 
     def _resolve_write(self, path: str) -> Path:
-        resolved: Path = super()._resolve_write(path)  # type: ignore[misc]
+        resolved = cast("Path", super()._resolve_write(path))  # type: ignore[misc]
         rel = self._skill_rel(resolved)
         if rel is None:
             return resolved
@@ -70,7 +70,7 @@ class _PendingSkillsMap:
         return self._check_floor(target, write=True)  # type: ignore[attr-defined]
 
     def _resolve_read(self, path: str) -> Path:
-        resolved: Path = super()._resolve_read(path)  # type: ignore[misc]
+        resolved = cast("Path", super()._resolve_read(path))  # type: ignore[misc]
         rel = self._skill_rel(resolved)
         if rel is None:
             return resolved

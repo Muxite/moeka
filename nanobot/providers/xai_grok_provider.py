@@ -668,6 +668,7 @@ def get_xai_grok_model_catalog(
     data_dir: Path | None = None,
 ) -> OAuthModelCatalogSnapshot:
     """Model catalog for the xAI account stored under *data_dir* (``None`` = legacy)."""
+    fetch: Callable[[str | None], tuple[ProviderModelSpec, ...]] | None
     if data_dir is None:
         token = get_xai_oauth_login_status()
         storage_path = get_xai_oauth_storage_path()
@@ -676,8 +677,10 @@ def get_xai_grok_model_catalog(
         token = get_xai_oauth_login_status(data_dir)
         storage_path = get_xai_oauth_storage_path(data_dir)
 
-        def fetch(p: str | None) -> tuple[ProviderModelSpec, ...]:
+        def _fetch_for_dir(p: str | None) -> tuple[ProviderModelSpec, ...]:
             return _fetch_xai_grok_models(p, data_dir=data_dir)
+
+        fetch = _fetch_for_dir
 
     account_key = _catalog_account_key(getattr(token, "account_id", None))
     cache_key = f"{storage_path}\0{account_key}\0{proxy or ''}"

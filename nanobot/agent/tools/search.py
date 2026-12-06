@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Iterable, Iterator, TypeVar
+from typing import TYPE_CHECKING, Any, Iterable, Iterator, TypeVar, cast
 
 from loguru import logger
 
@@ -564,8 +564,8 @@ def _regex_may_backtrack_badly(pattern: str, flags: int) -> bool:
     never a wrong answer.
     """
     try:
-        import re._parser as sre_parse  # Python 3.11+
-        parsed = sre_parse.parse(pattern, flags)
+        import re._parser as sre_parse  # Python 3.11+  # pyright: ignore[reportMissingTypeStubs]
+        parsed: Any = cast("Any", sre_parse).parse(pattern, flags)
     except Exception:
         return False  # invalid patterns are reported by re.compile as usual
 
@@ -807,16 +807,16 @@ class _RegexWorker:
             raise _GrepTimeoutError
         try:
             reply = json.loads(line)
-            starts = reply["starts"]
+            starts: object = reply["starts"]
             if not (
                 isinstance(starts, list)
-                and len(starts) == len(texts)
-                and all(isinstance(v, int) for v in starts)
+                and len(cast("list[object]", starts)) == len(texts)
+                and all(isinstance(v, int) for v in cast("list[object]", starts))
             ):
                 raise ValueError("bad reply shape")
         except (ValueError, KeyError, TypeError) as exc:
             raise _GrepWorkerError(f"unusable worker reply: {exc}") from exc
-        return starts
+        return cast("list[int]", starts)
 
 
 def _any_long_line(texts: Iterable[str]) -> bool:

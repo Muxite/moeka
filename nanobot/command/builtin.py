@@ -1067,7 +1067,7 @@ def format_jobs(store: Any, arg: str, cost: Callable[[str], str | None] | None =
     jobs = store.recent(10)
     if not jobs:
         return "No jobs recorded yet."
-    out = []
+    out: list[str] = []
     for j in jobs:
         last = store.history(j.id)[-1]
         who = f" ({last.side.value}: {last.cause})" if last.side and last.cause else ""
@@ -1124,6 +1124,8 @@ async def cmd_quota(ctx: CommandContext) -> OutboundMessage:
 
     now = datetime.now(UTC)
     try:
+        if ctx.loop.env is None:
+            raise AttributeError("loop has no environment")
         store = QuotaStore(ctx.loop.env.paths.data_dir / "quota_readings.jsonl")
         if ctx.args.strip():
             reading = parse_quota(ctx.args, now)

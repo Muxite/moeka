@@ -1698,17 +1698,17 @@ class LLMProvider(ABC):
         *support* answers the supported fields for a candidate sampling (default:
         ``_sampling_support`` for this model and effort).
         """
-        if support is None:
-            def support(candidate: Sampling | None) -> frozenset[str] | None:
-                return self._sampling_support(model, effort, candidate)
+        def default_support(candidate: Sampling | None) -> frozenset[str] | None:
+            return self._sampling_support(model, effort, candidate)
 
-        explicit_fields = set(explicit.set_fields()) if explicit is not None else set()
+        support_for = support if support is not None else default_support
+        explicit_fields: set[str] = set(explicit.set_fields()) if explicit is not None else set()
         merged = _overlay_sampling(defaults, explicit)
         if merged is None:
             return None
 
         def _explicit_ok(candidate: Sampling) -> bool:
-            supported = support(candidate)
+            supported = support_for(candidate)
             return supported is None or explicit_fields <= supported
 
         if not _explicit_ok(merged):
@@ -1722,7 +1722,7 @@ class LLMProvider(ABC):
                     break
             else:
                 merged = _clear_sampling(merged, default_only)
-        supported = support(merged)
+        supported = support_for(merged)
         if supported is None:
             return merged
         quiet = [

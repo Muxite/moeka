@@ -2413,7 +2413,7 @@ class TelegramChannel(BaseChannel):
         if updater is not None:
             try:
                 if getattr(updater, "running", False):
-                    await cast(Any, updater).stop()
+                    await updater.stop()
             except Exception as e:  # noqa: BLE001 - best effort; polling stops either way
                 self.logger.debug("stopping the updater after Conflict failed: {}", e)
         if self._conflict_retry_at is None:
@@ -2429,7 +2429,7 @@ class TelegramChannel(BaseChannel):
             return
         try:
             self._last_poll_ok = time.monotonic()
-            await cast(Any, updater).start_polling(
+            await updater.start_polling(
                 allowed_updates=self._allowed_updates,
                 drop_pending_updates=self.config.drop_pending_updates,
                 error_callback=self.handle_polling_error,

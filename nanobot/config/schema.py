@@ -1173,24 +1173,24 @@ def _resolve_tool_config_refs() -> None:
 # Eagerly resolve when the import chain allows it (no circular deps at this
 # point).  If it fails (first import triggers a cycle), the rebuild will
 # happen lazily when Config/ToolsConfig is first used at runtime.
-_TOOL_REFS_RESOLVED = False
+_tool_refs_resolved = False
 
 
 def _ensure_tool_config_refs_resolved() -> None:
     """Lazy retry hook for the rebuild — call before instantiating Config."""
-    global _TOOL_REFS_RESOLVED
-    if _TOOL_REFS_RESOLVED:
+    global _tool_refs_resolved
+    if _tool_refs_resolved:
         return
     try:
         _resolve_tool_config_refs()
-        _TOOL_REFS_RESOLVED = True
+        _tool_refs_resolved = True
     except ImportError:
         pass
 
 
 try:
     _resolve_tool_config_refs()
-    _TOOL_REFS_RESOLVED = True
+    _tool_refs_resolved = True
 except ImportError:
     pass
 
@@ -1201,22 +1201,22 @@ _orig_agent_defaults_init = AgentDefaults.__init__
 _orig_agent_profile_init = AgentProfileConfig.__init__
 
 
-def _config_init_with_lazy_rebuild(self, *args: Any, **kwargs: Any) -> None:
+def _config_init_with_lazy_rebuild(self: Config, *args: Any, **kwargs: Any) -> None:
     _ensure_tool_config_refs_resolved()
     _orig_config_init(self, *args, **kwargs)
 
 
-def _tools_init_with_lazy_rebuild(self, *args: Any, **kwargs: Any) -> None:
+def _tools_init_with_lazy_rebuild(self: ToolsConfig, *args: Any, **kwargs: Any) -> None:
     _ensure_tool_config_refs_resolved()
     _orig_tools_init(self, *args, **kwargs)
 
 
-def _agent_defaults_init_with_lazy_rebuild(self, *args: Any, **kwargs: Any) -> None:
+def _agent_defaults_init_with_lazy_rebuild(self: AgentDefaults, *args: Any, **kwargs: Any) -> None:
     _ensure_tool_config_refs_resolved()
     _orig_agent_defaults_init(self, *args, **kwargs)
 
 
-def _agent_profile_init_with_lazy_rebuild(self, *args: Any, **kwargs: Any) -> None:
+def _agent_profile_init_with_lazy_rebuild(self: AgentProfileConfig, *args: Any, **kwargs: Any) -> None:
     _ensure_tool_config_refs_resolved()
     _orig_agent_profile_init(self, *args, **kwargs)
 

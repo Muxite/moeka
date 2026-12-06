@@ -219,7 +219,7 @@ class Nanobot:
         hooks: list[AgentHook] | None = None,
         model: str | None = None,
         model_preset: str | None = None,
-    ) -> RunStream:
+    ) -> RunStream[RunResult]:
         """Start a streamed run and return a handle for events and final result."""
         override_runtime = self._loop.runtime_resolver.resolve_override(
             model=model,

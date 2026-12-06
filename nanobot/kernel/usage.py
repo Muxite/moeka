@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import queue
 import threading
-from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterable, Mapping
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -88,7 +88,7 @@ class Subscription:
         self.errors = 0
         self.delivered = 0
         self._closed = False
-        self._unsubscribe = [view._kernel.trace.subscribe(k, self._offer) for k in kinds]  # noqa: SLF001
+        self._unsubscribe = [view._kernel.trace.subscribe(k, self._offer) for k in kinds]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         self._thread = threading.Thread(target=self._run, name="moeka-usage-sub", daemon=True)
         self._thread.start()
 
@@ -219,7 +219,7 @@ class UsageView:
         snapshot = getattr(budget, "snapshot", None)
         if not callable(snapshot):
             return None
-        return {"schema_version": DOCUMENT_VERSIONS["budget-event"], **snapshot()}
+        return {"schema_version": DOCUMENT_VERSIONS["budget-event"], **cast("Mapping[str, Any]", snapshot())}
 
     # -- waste ----------------------------------------------------------------------
 

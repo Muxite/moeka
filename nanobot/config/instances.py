@@ -35,9 +35,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
@@ -221,7 +221,7 @@ def read_config(path: str | Path) -> dict[str, Any]:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
 
 
 def _section(data: Mapping[str, Any], *names: str) -> dict[str, Any]:
@@ -229,8 +229,8 @@ def _section(data: Mapping[str, Any], *names: str) -> dict[str, Any]:
     for name in names:
         if not isinstance(current, Mapping):
             return {}
-        current = current.get(name)
-    return dict(current) if isinstance(current, Mapping) else {}
+        current = cast("Mapping[str, Any]", current).get(name)
+    return dict(cast("Mapping[str, Any]", current)) if isinstance(current, Mapping) else {}
 
 
 def _get(section: Mapping[str, Any], camel: str, snake: str | None = None) -> Any:
@@ -522,7 +522,7 @@ def choose_port_base(
 
 
 @contextlib.contextmanager
-def new_lock(env: Mapping[str, str] | None = None) -> Iterator[None]:
+def new_lock(env: Mapping[str, str] | None = None) -> Generator[None, None, None]:
     """Serialise port selection and config writing of concurrent ``new`` runs."""
     path = run_dir(env) / "new.lock"
     fd = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600)
@@ -553,7 +553,7 @@ def create_instance(
     env: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Scaffold a new instance (FR-013..FR-020). Returns its FR-006 description."""
-    if not isinstance(name, str) or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.match(name):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise InstanceError(
             f"invalid instance name {name!r}: must match ^[a-z0-9][a-z0-9_-]{{0,31}}$", 2,
         )
@@ -620,6 +620,7 @@ def create_instance(
         websocket = channels.setdefault("websocket", {})
         if not isinstance(websocket, dict):
             websocket = channels["websocket"] = {}
+        websocket = cast("dict[str, Any]", websocket)
         websocket.pop("unix_socket_path", None)
         if ws_tcp:
             websocket["host"] = "127.0.0.1"

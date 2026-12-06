@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from nanobot.kernel.artifacts import ArtifactKindMismatchError, ArtifactResult, ArtifactStore
 from nanobot.kernel.clarify import (
@@ -145,11 +145,11 @@ class Epistemics:
         the delta does not fit the kind or a cite resolves to no fact.
         """
         self._check()
-        if not isinstance(delta, Mapping):
+        if not isinstance(cast("object", delta), Mapping):
             from nanobot.kernel.artifacts import ArtifactValidationError
 
             raise ArtifactValidationError("delta must be a mapping")
-        if not isinstance(cites, Mapping):
+        if not isinstance(cast("object", cites), Mapping):
             raise TypeError("cites must be a mapping of leaf path -> fact id")
         return self._artifacts.propose(
             kind, dict(delta), dict(cites), artifact_id=artifact_id,

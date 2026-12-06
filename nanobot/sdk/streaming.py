@@ -87,7 +87,8 @@ class RunStream(Generic[_T]):
 
     async def text(self) -> str:
         """Wait for the run to finish and return the final text."""
-        return (await self.wait()).content
+        result: Any = await self.wait()
+        return result.content
 
     async def cancel(self) -> None:
         """Cancel the running turn and release stream resources."""

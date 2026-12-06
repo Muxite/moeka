@@ -150,11 +150,11 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Union, cast, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
-from nanobot.kernel.facts import FactStore, _enable_wal
+from nanobot.kernel.facts import FactStore, _enable_wal  # pyright: ignore[reportPrivateUsage]
 from nanobot.kernel.trace import NullTraceSink, TraceSink, safe_emit
 
 if TYPE_CHECKING:
@@ -299,7 +299,7 @@ def _flatten(model: type[BaseModel], delta: Any, prefix: str = "") -> dict[str, 
     leaves: dict[str, Any] = {}
     errors: list[str] = []
     bad: list[str] = []
-    for key, value in delta.items():
+    for key, value in cast("dict[Any, Any]", delta).items():
         path = f"{prefix}{key}"
         if not isinstance(key, str) or not key or "." in key:
             errors.append(f"{path!r}: field names must be non-empty strings without '.'")
@@ -387,9 +387,10 @@ class ArtifactStore:
 
     def register_kind(self, name: str, model: type[BaseModel], *, replace: bool = False) -> None:
         """Register ``model`` for artifact kind ``name`` (idempotent for the same model)."""
-        if not isinstance(name, str) or not name:
+        if not isinstance(cast("object", name), str) or not name:
             raise ValueError("kind name must be a non-empty string")
-        if not (isinstance(model, type) and issubclass(model, BaseModel)):
+        model_obj = cast("object", model)
+        if not (isinstance(model_obj, type) and issubclass(model_obj, BaseModel)):
             raise TypeError("kind model must be a pydantic BaseModel subclass")
         for path, sub in _walked_models(model):
             if sub.__pydantic_decorators__.model_validators:
@@ -537,7 +538,7 @@ class ArtifactStore:
         subclass and stores nothing when any part of the delta or its cites is invalid.
         """
         try:
-            if artifact_id is not None and (not isinstance(artifact_id, str) or not artifact_id):
+            if artifact_id is not None and (not isinstance(cast("object", artifact_id), str) or not artifact_id):
                 raise ArtifactValidationError("artifact_id must be a non-empty string")
             model = self._model(kind)
             leaves = _flatten(model, delta)
@@ -550,7 +551,7 @@ class ArtifactStore:
                 )
             unresolved = sorted(
                 path for path, tid in cites.items()
-                if not isinstance(tid, str) or self.facts.resolve(tid) is None
+                if not isinstance(cast("object", tid), str) or self.facts.resolve(tid) is None
             )
             if unresolved:
                 raise CitationError(

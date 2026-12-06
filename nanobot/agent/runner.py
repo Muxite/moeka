@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Generator, Iterable
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
@@ -92,7 +92,7 @@ _ARREARAGE_ERROR_MESSAGE = (
 )
 
 
-class StampedMessage(dict):
+class StampedMessage(dict[str, Any]):
     """A message dict that remembers when the runner appended it (spec 015).
 
     The stamp lives on the object, not in the dict, so provider payloads, equality and JSON
@@ -133,7 +133,7 @@ _TURN_REQUEST_EXTRAS: ContextVar[RequestExtras | None] = ContextVar(
 
 
 @contextmanager
-def turn_request_extras(extras: RequestExtras | None) -> Iterator[None]:
+def turn_request_extras(extras: RequestExtras | None) -> Generator[None, None, None]:
     """Bind *extras* (e.g. ``sampling`` / ``default_sampling``) for the runner's requests."""
     token = _TURN_REQUEST_EXTRAS.set(extras)
     try:
@@ -2021,8 +2021,8 @@ class AgentRunner:
                 "status": "error",
                 "detail": result.replace("\n", " ").strip()[:120],
             }
-            metadata=getattr(result,'metadata',{})
-            if isinstance(metadata,dict) and metadata.get('stop_turn') is True:
+            metadata: object = getattr(result,'metadata',{})
+            if isinstance(metadata,dict) and cast('dict[str, Any]', metadata).get('stop_turn') is True:
                 return str(result),event,RuntimeError('I stopped after the same non-retryable tool failure was repeated. The request needs correction before it can continue.')
             handled = self._classify_violation(
                 raw_text=result,

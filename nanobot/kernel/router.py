@@ -51,7 +51,7 @@ import importlib
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -89,7 +89,7 @@ class TierLadder:
     @classmethod
     def from_config(cls, config: Any) -> TierLadder:
         first: dict[str, str] = {}
-        for name, preset in (getattr(config, "model_presets", None) or {}).items():
+        for name, preset in cast("dict[str, Any]", getattr(config, "model_presets", None) or {}).items():
             tier = getattr(preset, "tier", None)
             if tier in TIER_ORDER and tier not in first:
                 first[tier] = name
@@ -198,7 +198,7 @@ def ceiling_policy() -> PermissionPolicy:
 
 def _slot_route(config: Any, slot: str) -> tuple[str | None, str | None]:
     router = getattr(config, "router", None)
-    slots = getattr(router, "slots", None) or {}
+    slots = cast("dict[str, Any]", getattr(router, "slots", None) or {})
     entry = slots.get(slot)
     if entry is None:
         return None, None
@@ -310,7 +310,7 @@ async def route(
     registry to try first (a kernel's ``kernel.solvers``); ``None`` is the
     process-wide default.
     """
-    if not isinstance(slot, str) or not slot:
+    if not isinstance(slot, str) or not slot:  # pyright: ignore[reportUnnecessaryIsInstance]
         raise ValueError("slot must be a non-empty string")
     if prompt is None:
         prompt = str((payload or {}).get("prompt", ""))
@@ -369,7 +369,7 @@ async def route(
             from nanobot.kernel.gate import gate_call
 
             gated = gate_call(
-                _ModelDispatchCall(current),
+                _ModelDispatchCall(cast("str", current)),
                 {"slot": slot, "tier": current, "preset": preset, "task_type": task_type,
                  "ceiling": ceiling},
                 principal,
@@ -404,7 +404,7 @@ async def route(
             return RouteResult(slot=slot, task_type=task_type, value=value, tier=current,
                                preset=preset, verified=ok, attempts=tuple(attempts),
                                escalations=tuple(escalations))
-        escalations.append(Escalation(from_tier=current, to_tier=nxt, reason=failure))
+        escalations.append(Escalation(from_tier=cast("str", current), to_tier=nxt, reason=failure))
         from_tier, current, reason = current, nxt, failure
 
 

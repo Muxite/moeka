@@ -176,7 +176,7 @@ class RoutePolicy:
     """Routes plus per-family default order. ``defaults`` lists route names, best first."""
 
     routes: Mapping[str, Route]
-    defaults: Mapping[str, Sequence[str]] = field(default_factory=dict)
+    defaults: Mapping[str, Sequence[str]] = field(default_factory=dict[str, Sequence[str]])
     max_attempts: int = 3
 
     @classmethod

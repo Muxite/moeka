@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 JOBS_DB_NAME = "jobs.sqlite3"
 _MAX_DETAIL_CHARS = 2000
@@ -356,7 +356,8 @@ class JobStore:
         since: str | None = None, role: str | None = None, limit: int = 100,
     ) -> list[Job]:
         """Jobs filtered by state, role and ``updated >= since`` (ISO), newest first."""
-        sql, args = "SELECT * FROM jobs WHERE 1=1", []
+        sql = "SELECT * FROM jobs WHERE 1=1"
+        args: list[Any] = []
         if states:
             sql += " AND state IN (" + ",".join("?" for _ in states) + ")"
             args += [s.value for s in states]
@@ -481,7 +482,7 @@ class JobStore:
             cur = self._db.execute(
                 "INSERT INTO owner_approvals(ts, note) VALUES (?,?)", (_now(), note[:200]))
             self._db.commit()
-        return int(cur.lastrowid)
+        return int(cast("int", cur.lastrowid))
 
     def use_owner_approval(self, name: str) -> bool:
         with self._lock:

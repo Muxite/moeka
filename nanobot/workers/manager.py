@@ -148,7 +148,7 @@ class WorkerManager:
         self._db.executescript(_SCHEMA)
         self._db.commit()
         self._procs: dict[str, asyncio.subprocess.Process] = {}
-        self._tasks: dict[str, asyncio.Task] = {}
+        self._tasks: dict[str, asyncio.Task[None]] = {}
 
     # -- storage --------------------------------------------------------------------
 
@@ -217,7 +217,10 @@ class WorkerManager:
     # -- start / follow up ----------------------------------------------------------
 
     def _fail_job(self, job: Job, cause: str, detail: str) -> None:
-        self.store.transition(job.id, JobState.FAILED, side=FailureSide.WORKER, cause=cause,
+        self._fail_job_id(job.id, cause, detail)
+
+    def _fail_job_id(self, job_id: str, cause: str, detail: str) -> None:
+        self.store.transition(job_id, JobState.FAILED, side=FailureSide.WORKER, cause=cause,
                               detail=detail)
 
     async def start(
@@ -276,7 +279,10 @@ class WorkerManager:
                   observed_state="starting", last_event=time.time())
         self.store.transition(job_id, JobState.WORKING, detail=f"follow-up #{row.runs}: {message[:200]}")
         await self._launch(job_id, message, row.session_id, binary=binary)
-        return self.store.get(job_id)
+        fresh = self.store.get(job_id)
+        if fresh is None:
+            raise WorkerError("unknown_job", f"No worker job {job_id!r}.")
+        return fresh
 
     def _check_capacity(self, backend: str, cfg: Any, ws: Path, exclude: str = "") -> None:
         with self._lock:
@@ -308,7 +314,7 @@ class WorkerManager:
             env["CODEX_HOME"] = str(login)
         if self.config.sandbox:
             if shutil.which("bwrap", path=self._env.get("PATH")) is None:
-                self._fail_job(self.store.get(job_id), f"{row.backend}:sandbox_unavailable",
+                self._fail_job_id(job_id, f"{row.backend}:sandbox_unavailable",
                                "bwrap is not installed; refusing to run a worker unsandboxed.")
                 self._set(job_id, observed_state="failed")
                 raise WorkerError("sandbox_unavailable", "bwrap is not installed.")
@@ -327,7 +333,7 @@ class WorkerManager:
                 cwd=str(ws), env=env, start_new_session=True,
             )
         except OSError as exc:
-            self._fail_job(self.store.get(job_id), f"{row.backend}:spawn_failed", str(exc))
+            self._fail_job_id(job_id, f"{row.backend}:spawn_failed", str(exc))
             self._set(job_id, observed_state="failed")
             raise WorkerError("spawn_failed", str(exc)) from exc
         finally:

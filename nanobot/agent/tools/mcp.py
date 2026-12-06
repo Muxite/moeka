@@ -1320,7 +1320,7 @@ async def connect_mcp_servers(
                         stdio_client(params, errlog=sys.stderr)
                     )
                 else:
-                    with _explicit_stdio_env(env):
+                    with _explicit_stdio_env(cast("dict[str, str]", env)):
                         read, write = await server_stack.enter_async_context(
                             stdio_client(params, errlog=sys.stderr)
                         )
@@ -1683,6 +1683,10 @@ class MCPProvider:
     def _has_oauth_credentials(self, name: str, url: str | None) -> bool:
         from nanobot.agent.tools.mcp_oauth import mcp_oauth_has_credentials
 
+        if url is None:
+            # An OAuth server without a URL has no credentials (the storage key is
+            # derived from the URL; ``None`` would raise AttributeError).
+            return False
         if self._data_dir is None:
             return mcp_oauth_has_credentials(name, url)
         return mcp_oauth_has_credentials(name, url, data_dir=self._data_dir)

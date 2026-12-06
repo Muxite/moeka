@@ -282,9 +282,9 @@ class FactStore:
             raise ValueError(
                 f"source_kind must be one of {sorted(SOURCE_KINDS)}, got {source_kind!r}"
             )
-        if not isinstance(source_ref, str) or not source_ref:
+        if not isinstance(source_ref, str) or not source_ref:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError("source_ref must be a non-empty string")
-        if span is not None and not isinstance(span, str):
+        if span is not None and not isinstance(span, str):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError("span must be a string or None")
         try:
             encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
@@ -311,7 +311,7 @@ class FactStore:
 
     def resolve(self, trace_id: str) -> FactRecord | None:
         """The fact behind ``trace_id``, or ``None`` when no such fact exists."""
-        if not isinstance(trace_id, str) or not trace_id:
+        if not isinstance(trace_id, str) or not trace_id:  # pyright: ignore[reportUnnecessaryIsInstance]
             return None
         with self._lock:
             row = self._conn().execute(
@@ -336,13 +336,13 @@ class FactStore:
         no wildcards); ``source_kind`` keeps one kind; ``limit`` caps the count (the
         oldest ``limit`` matches).
         """
-        if ref_prefix is not None and not isinstance(ref_prefix, str):
+        if ref_prefix is not None and not isinstance(ref_prefix, str):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError("ref_prefix must be a string or None")
         if source_kind is not None and source_kind not in SOURCE_KINDS:
             raise ValueError(
                 f"source_kind must be one of {sorted(SOURCE_KINDS)}, got {source_kind!r}"
             )
-        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)
+        if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)  # pyright: ignore[reportUnnecessaryIsInstance]
                                   or limit < 0):
             raise ValueError(f"limit must be a non-negative int or None, got {limit!r}")
         where: list[str] = []

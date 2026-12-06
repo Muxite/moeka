@@ -51,7 +51,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -281,7 +281,7 @@ def plugin_grant_deny(tool: Any, principal: Principal, req: CapabilityRequest) -
         grant = ()
     if not isinstance(grant, tuple):
         return None  # built-ins and legacy tools carry no grant
-    for rule in grant:
+    for rule in cast("tuple[object, ...]", grant):
         cap, sep, pattern = str(rule).partition(":")
         if cap == req.capability and (not sep or resource_covered(req, pattern)):
             return None

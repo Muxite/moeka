@@ -10,7 +10,7 @@ containers for code that serialises the value (request bodies, pydantic config).
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from typing import Any
+from typing import Any, cast
 
 
 def freeze(value: Any) -> Any:
@@ -18,20 +18,20 @@ def freeze(value: Any) -> Any:
     if isinstance(value, FrozenMap):
         return value
     if isinstance(value, Mapping):
-        return FrozenMap(value)
+        return FrozenMap(cast("Mapping[Any, Any]", value))
     if isinstance(value, (list, tuple)):
-        return tuple(freeze(item) for item in value)
+        return tuple(freeze(item) for item in cast("list[Any] | tuple[Any, ...]", value))
     if isinstance(value, (set, frozenset)):
-        return frozenset(freeze(item) for item in value)
+        return frozenset(freeze(item) for item in cast("set[Any] | frozenset[Any]", value))
     return value
 
 
 def thaw(value: Any) -> Any:
     """Inverse of :func:`freeze`: ``FrozenMap`` -> dict and tuples -> lists."""
     if isinstance(value, Mapping):
-        return {key: thaw(item) for key, item in value.items()}
+        return {key: thaw(item) for key, item in cast("Mapping[Any, Any]", value).items()}
     if isinstance(value, tuple):
-        return [thaw(item) for item in value]
+        return [thaw(item) for item in cast("tuple[Any, ...]", value)]
     return value
 
 
@@ -62,7 +62,7 @@ class FrozenMap(Mapping[Any, Any]):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Mapping):
-            return self._data == dict(other.items())
+            return self._data == dict(cast("Mapping[Any, Any]", other).items())
         return NotImplemented
 
     def __repr__(self) -> str:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 PREAMBLE = (
     "You are doing a job for Moeka, the owner's assistant, inside this project directory.\n"
@@ -73,13 +73,21 @@ class Driver:
             data = json.loads(line)
         except ValueError:
             return None
-        return data if isinstance(data, dict) else None
+        return cast("dict[str, Any]", data) if isinstance(data, dict) else None
+
+
+def _obj(value: Any) -> dict[str, Any]:
+    """*value* when truthy, else an empty dict (the ``x or {}`` idiom, typed)."""
+    return value or {}
 
 
 class ClaudeDriver(Driver):
     backend = "claude"
 
-    def argv(self, binary, prompt, session_id, extra, disallowed):
+    def argv(
+        self, binary: str, prompt: str, session_id: str | None, extra: list[str],
+        disallowed: list[str],
+    ) -> list[str]:
         args = [
             binary, "-p", prompt, "--output-format", "stream-json", "--verbose",
             "--permission-mode", "acceptEdits", "--permission-prompts", "none",
@@ -101,22 +109,25 @@ class ClaudeDriver(Driver):
         if kind == "system" and e.get("subtype") == "init":
             return WorkerEvent("session", session_id=str(e.get("session_id") or ""))
         if kind == "assistant":
-            parts = (e.get("message") or {}).get("content") or []
+            parts: list[Any] = _obj(e.get("message")).get("content") or []
             text = " ".join(p.get("text", "") for p in parts if p.get("type") == "text").strip()
             tools = [p.get("name", "") for p in parts if p.get("type") == "tool_use"]
             note = text or (f"using {', '.join(tools)}" if tools else "")
             return WorkerEvent("progress", text=note[:300]) if note else None
         if kind == "rate_limit_event":
-            info = e.get("rate_limit_info") or {}
+            info = _obj(e.get("rate_limit_info"))
             return WorkerEvent("rate_limit", text=str(info.get("status", "")), usage={
                 "window": info.get("rateLimitType", ""),
-                "five_hour": (info.get("unifiedWindows") or {}).get("five_hour", {}).get("utilization"),
-                "seven_day": (info.get("unifiedWindows") or {}).get("seven_day", {}).get("utilization"),
+                "five_hour": _obj(info.get("unifiedWindows")).get("five_hour", {}).get("utilization"),
+                "seven_day": _obj(info.get("unifiedWindows")).get("seven_day", {}).get("utilization"),
             })
         if kind == "result":
-            usage = e.get("usage") or {}
-            denials = [str(d.get("tool_name", d)) if isinstance(d, dict) else str(d)
-                       for d in e.get("permission_denials") or []]
+            usage = _obj(e.get("usage"))
+            raw_denials: list[Any] = e.get("permission_denials") or []
+            denials = [
+                str(cast("dict[str, Any]", d).get("tool_name", d)) if isinstance(d, dict) else str(d)
+                for d in raw_denials
+            ]
             return WorkerEvent(
                 "result", session_id=str(e.get("session_id") or ""),
                 text=str(e.get("result") or ""), is_error=bool(e.get("is_error")),
@@ -133,7 +144,10 @@ class ClaudeDriver(Driver):
 class CodexDriver(Driver):
     backend = "codex"
 
-    def argv(self, binary, prompt, session_id, extra, disallowed):
+    def argv(
+        self, binary: str, prompt: str, session_id: str | None, extra: list[str],
+        disallowed: list[str],
+    ) -> list[str]:
         common = ["--json", "--skip-git-repo-check", "-c", 'sandbox_mode="workspace-write"']
         if session_id:
             return [binary, "exec", "resume", session_id, *common, *extra, prompt]
@@ -147,19 +161,19 @@ class CodexDriver(Driver):
         if kind == "thread.started":
             return WorkerEvent("session", session_id=str(e.get("thread_id") or ""))
         if kind in {"item.started", "item.completed"}:
-            item = e.get("item") or {}
+            item = _obj(e.get("item"))
             if item.get("type") == "agent_message" and kind == "item.completed":
                 return WorkerEvent("message", text=str(item.get("text", ""))[:8000])
             if item.get("type") == "command_execution" and kind == "item.started":
                 return WorkerEvent("progress", text=f"running {str(item.get('command', ''))[:200]}")
             return None
         if kind == "turn.completed":
-            u = e.get("usage") or {}
+            u = _obj(e.get("usage"))
             return WorkerEvent("result", usage={
                 "cost_usd": 0, "input_tokens": u.get("input_tokens", 0),
                 "output_tokens": u.get("output_tokens", 0)})
         if kind in {"turn.failed", "error"}:
-            msg = e.get("message") or (e.get("error") or {}).get("message") or "codex error"
+            msg = e.get("message") or _obj(e.get("error")).get("message") or "codex error"
             return WorkerEvent("error", text=str(msg)[:400], is_error=True, cause="codex_error")
         return None
 

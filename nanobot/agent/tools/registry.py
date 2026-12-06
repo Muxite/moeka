@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult
@@ -97,7 +97,7 @@ class ToolRegistry:
             return False
         surface_fn = getattr(tool, "capability_surface", None)
         try:
-            surface = surface_fn() if callable(surface_fn) else None
+            surface = cast("Iterable[str] | None", surface_fn() if callable(surface_fn) else None)
         except Exception:  # noqa: BLE001 - an unknown surface keeps the tool
             surface = None
         if not fully_denied(self.gate_policy, surface):

@@ -76,7 +76,7 @@ class Selection:
     fallback: str | None
     task_types: frozenset[str]
     requested_output: str | None = None
-    scores: Mapping[str, float] = field(default_factory=dict, compare=False)
+    scores: Mapping[str, float] = field(default_factory=dict[str, float], compare=False)
 
 
 def tokens(text: str) -> list[str]:

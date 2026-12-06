@@ -59,7 +59,7 @@ class DeferActionTool(Tool):
     def name(self) -> str:
         return "defer_action"
 
-    description = description_from_file("defer_action")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("defer_action")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     async def execute(
         self,

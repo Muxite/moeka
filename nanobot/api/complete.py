@@ -24,7 +24,7 @@ import dataclasses
 import json
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from nanobot._deprecation import warn_deprecated
 
@@ -39,10 +39,10 @@ def _usage_payload(model: str | None, usage: Any) -> dict[str, Any]:
     :meth:`LLMUsage.to_turn_dict`.
     """
     to_turn_dict = getattr(usage, "to_turn_dict", None)
-    fields = (
-        to_turn_dict()
+    fields: dict[str, Any] = (
+        cast("dict[str, Any]", to_turn_dict())
         if callable(to_turn_dict)
-        else dataclasses.asdict(usage) if dataclasses.is_dataclass(usage) else dict(usage)
+        else dataclasses.asdict(cast("Any", usage)) if dataclasses.is_dataclass(usage) else dict(usage)
     )
     return {"model": model, **fields}
 
@@ -433,7 +433,7 @@ async def _acomplete_json_impl(
             return solved
 
     if model_cls is not None:
-        schema = model_cls.model_json_schema()
+        schema = cast("Any", model_cls).model_json_schema()
 
     suffix = _json_system_suffix(schema)
     full_system = f"{system}\n\n{suffix}" if system else suffix

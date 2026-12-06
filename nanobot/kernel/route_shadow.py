@@ -10,7 +10,7 @@ kept off paid or untrusted routes.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from nanobot.kernel.route_pacing import Pacer, SpendFn, Tranche
@@ -107,7 +107,11 @@ def replay(
 
     def spend(route: str, start: float, end: float) -> float:
         unit = unit_of.get(route, "requests")
-        pick = {"tokens": lambda c: c.tokens, "usd": lambda c: c.usd}.get(unit, lambda c: 1.0)
+        pickers: dict[str, Callable[[ShadowCall], float]] = {
+            "tokens": lambda c: c.tokens,
+            "usd": lambda c: c.usd,
+        }
+        pick = pickers.get(unit, lambda _c: 1.0)
         return sum(pick(c) for c in seen if c.route == route and start <= c.ts < end)
 
     spend_fn: SpendFn = spend

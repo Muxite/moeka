@@ -12,12 +12,16 @@ import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
 from nanobot.bus.events import OutboundMessage
 from nanobot.kernel.job_review import MIN_REUSE, find_failure_clusters, find_repeats
 from nanobot.kernel.jobs import JobStore
+
+if TYPE_CHECKING:
+    from nanobot.cron.proactive import UnsolicitedDeliveryLimit
 
 WINDOW = timedelta(days=14)
 
@@ -54,12 +58,13 @@ def build_digest(store: JobStore) -> tuple[str, list[tuple[str, str]]]:
 class JobReviewer:
     def __init__(
         self, store: JobStore, deliver: Callable[..., Awaitable[None]],
-        target: Callable[[], tuple[str, str]], limiter, timezone_name: str = "UTC",
+        target: Callable[[], tuple[str, str]], limiter: UnsolicitedDeliveryLimit,
+        timezone_name: str = "UTC",
         *, interval_s: float = 6 * 3600,
     ) -> None:
         self.store, self._deliver, self._target = store, deliver, target
         self._limiter, self._tz, self._interval = limiter, timezone_name, interval_s
-        self._task: asyncio.Task | None = None
+        self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._run(), name="moeka-job-review")

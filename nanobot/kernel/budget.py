@@ -33,7 +33,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from loguru import logger
 
@@ -135,8 +135,8 @@ def count_images(messages: Sequence[Mapping[str, Any]]) -> int:
     for message in messages:
         content = message.get("content")
         if isinstance(content, (list, tuple)):
-            for part in content:
-                if isinstance(part, Mapping) and part.get("type") in _IMAGE_PART_TYPES:
+            for part in cast("Sequence[Any]", content):
+                if isinstance(part, Mapping) and cast("Mapping[str, Any]", part).get("type") in _IMAGE_PART_TYPES:
                     count += 1
     return count
 
@@ -602,10 +602,10 @@ class Metering:
         if callable(snapshot):
             try:
                 scope = getattr(exc, "scope", None)
-                figures = (
+                figures = cast("dict[str, Any]", (
                     snapshot(scope[1], scope[2]) if scope is not None and scope[0] == "tag"
                     else snapshot()
-                )
+                ))
             except Exception:  # noqa: BLE001 - observation never fails the call
                 logger.exception("budget snapshot failed for call {}", estimate.call_id)
         event.update({
@@ -687,35 +687,35 @@ class BudgetedProvider(LLMProvider):
     # -- delegated state ----------------------------------------------------------
 
     @property
-    def generation(self) -> GenerationSettings:  # type: ignore[override]
+    def generation(self) -> GenerationSettings:
         return self._inner.generation
 
     @generation.setter
-    def generation(self, value: GenerationSettings) -> None:
+    def generation(self, value: GenerationSettings) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
         self._inner.generation = value
 
     @property
-    def trace_sink(self) -> TraceSink | None:  # type: ignore[override]
+    def trace_sink(self) -> TraceSink | None:
         return self._inner.trace_sink
 
     @trace_sink.setter
-    def trace_sink(self, value: TraceSink | None) -> None:
+    def trace_sink(self, value: TraceSink | None) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
         self._inner.trace_sink = value
 
     @property
-    def supported_sampling_fields(self) -> frozenset[str]:  # type: ignore[override]
+    def supported_sampling_fields(self) -> frozenset[str]:
         return self._inner.supported_sampling_fields
 
     @supported_sampling_fields.setter
-    def supported_sampling_fields(self, value: frozenset[str]) -> None:
+    def supported_sampling_fields(self, value: frozenset[str]) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
         self._inner.supported_sampling_fields = value
 
     @property
-    def stream_idle_timeout_s(self) -> float:  # type: ignore[override]
+    def stream_idle_timeout_s(self) -> float:
         return self._inner.stream_idle_timeout_s
 
     @stream_idle_timeout_s.setter
-    def stream_idle_timeout_s(self, value: float) -> None:
+    def stream_idle_timeout_s(self, value: float) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
         self._inner.stream_idle_timeout_s = value
 
     @property
@@ -735,11 +735,11 @@ class BudgetedProvider(LLMProvider):
         self._inner.set_llm_call_observer(observer)
 
     @property
-    def _llm_call_observer(self) -> Any:  # type: ignore[override]
+    def _llm_call_observer(self) -> Any:
         return getattr(self._inner, "_llm_call_observer", None)
 
     @_llm_call_observer.setter
-    def _llm_call_observer(self, value: Any) -> None:
+    def _llm_call_observer(self, value: Any) -> None:  # pyright: ignore[reportIncompatibleVariableOverride]
         # LLMProvider.__init__ assigns it; the inner provider keeps the real one.
         return None
 

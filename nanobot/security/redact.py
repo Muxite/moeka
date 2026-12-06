@@ -9,7 +9,7 @@ arguments must pass them through ``redact_text`` / ``redact_value``.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, cast
 
 _MASK = "<redacted>"
 
@@ -39,7 +39,7 @@ def redact_text(text: str | None) -> str | None:
     ``...[N chars omitted]...`` marker. The omitted middle never reaches the
     output, so nothing can leak through it.
     """
-    if text is None or not isinstance(text, str):
+    if text is None or not isinstance(text, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         return text
     if len(text) > _HEAD_CHARS + _TAIL_CHARS:
         omitted = len(text) - _HEAD_CHARS - _TAIL_CHARS
@@ -65,9 +65,9 @@ def redact_value(value: Any) -> Any:
     if isinstance(value, str):
         return redact_text(value)
     if isinstance(value, dict):
-        return {key: redact_value(item) for key, item in value.items()}
+        return {key: redact_value(item) for key, item in cast("dict[Any, Any]", value).items()}
     if isinstance(value, list):
-        return [redact_value(item) for item in value]
+        return [redact_value(item) for item in cast("list[Any]", value)]
     if isinstance(value, tuple):
-        return tuple(redact_value(item) for item in value)
+        return tuple(redact_value(item) for item in cast("tuple[Any, ...]", value))
     return value

@@ -70,7 +70,7 @@ def args_digest(arguments: Any) -> str | None:
     Never raises.
     """
     try:
-        value = {} if arguments is None else arguments
+        value: Any = {} if arguments is None else arguments
         if isinstance(value, str):
             try:
                 value = json.loads(value)

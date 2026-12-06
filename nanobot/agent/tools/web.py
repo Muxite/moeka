@@ -216,7 +216,7 @@ def _redact_url_for_log(url: str) -> str:
         return "<redacted URL>"
 
 
-async def _get_with_safe_redirects(
+async def _get_with_safe_redirects(  # pyright: ignore[reportUnusedFunction]
     client: httpx.AsyncClient,
     url: str,
     headers: dict[str, str] | None = None,

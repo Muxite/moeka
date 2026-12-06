@@ -2054,7 +2054,11 @@ class SessionManager:
                 return None
             self._remember(session)
         total = len(session.messages)
-        if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= total:
+        if (
+            isinstance(n, bool)
+            or not isinstance(n, int)  # pyright: ignore[reportUnnecessaryIsInstance]
+            or not 0 <= n <= total
+        ):
             raise ValueError(f"truncate: n must be an int in 0..{total}, got {n!r}")
         if n == total:
             return session

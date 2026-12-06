@@ -8,7 +8,7 @@ import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from loguru import logger
 
@@ -114,6 +114,10 @@ def _subagent_principal(task_id: str) -> Any:
 class SubagentManager:
     """Manages background subagent execution."""
 
+    # Set by the agent loop after construction (specs 010 and 012).
+    skills_lint_mode: str = "warn"
+    skills_capabilities: Any = None
+
     def __init__(
         self,
         provider: LLMProvider | None = None,
@@ -128,7 +132,7 @@ class SubagentManager:
         max_concurrent_subagents: int | None = None,
         tools_allow: list[str] | None = None,
         tools_deny: list[str] | None = None,
-        inline_skills: list | None = None,
+        inline_skills: list[Any] | None = None,
         env: "CoreEnvironment | None" = None,
         policy: "PermissionPolicy | None" = None,
         max_policy_denials: int = DEFAULT_MAX_POLICY_DENIALS,
@@ -301,8 +305,11 @@ class SubagentManager:
         for name in tools.tool_names:
             tool = tools.get(name)
             surface_fn = getattr(tool, "capability_surface", None)
+            surface: frozenset[str] | None
             try:
-                surface = surface_fn() if callable(surface_fn) else None
+                surface = (
+                    cast("frozenset[str] | None", surface_fn()) if callable(surface_fn) else None
+                )
             except Exception:  # noqa: BLE001 - treat a broken declaration as undeclared
                 surface = None
             if surface is None:
@@ -311,6 +318,8 @@ class SubagentManager:
                     "sub-agent policy", name,
                 )
                 try:
+                    if tool is None:
+                        raise AttributeError(name)
                     surface = frozenset(r.capability for r in tool.capabilities({}))
                 except Exception:  # noqa: BLE001 - no probe result means no grant
                     surface = frozenset()

@@ -24,7 +24,7 @@ import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 #: Channels whose bot token admits only one consumer at a time.
 TOKEN_LOCK_CHANNELS = frozenset({"telegram", "discord"})
@@ -46,7 +46,7 @@ class ChannelTokenInUseError(RuntimeError):
         self.lock_path = lock_path
         where = ""
         if holder:
-            parts = []
+            parts: list[str] = []
             if holder.get("workspace"):
                 parts.append(f"workspace {holder['workspace']}")
             if holder.get("pid") is not None:
@@ -85,7 +85,7 @@ def _read_sidecar(path: Path) -> dict[str, Any] | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    return cast("dict[str, Any]", data) if isinstance(data, dict) else None
 
 
 class ChannelTokenLock:

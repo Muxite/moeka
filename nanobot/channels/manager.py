@@ -355,7 +355,7 @@ class ChannelManager:
         """Return whether progress (or tool-hints) may be sent to *channel_name*."""
         ch = self.channels.get(channel_name)
         if ch is None:
-            logger.debug("Progress check for unknown channel: {}", channel_name)
+            logger.warning("Progress check for unknown channel: {}", channel_name)
             return False
         return ch.send_tool_hints if tool_hint else ch.send_progress
 
@@ -377,31 +377,6 @@ class ChannelManager:
         value = getattr(section, key, None)
         return value if isinstance(value, bool) else default
 
-    def _should_send_progress(self, channel_name: str, *, tool_hint: bool = False) -> bool:
-        """Return whether progress (or tool-hints) may be sent to *channel_name*."""
-        ch = self.channels.get(channel_name)
-        if ch is None:
-            logger.warning("Progress check for unknown channel: {}", channel_name)
-            return False
-        return ch.send_tool_hints if tool_hint else ch.send_progress
-
-    def _resolve_bool_override(self, section: Any, key: str, default: bool) -> bool:
-        """Return *key* from *section* if it is a bool, otherwise *default*.
-
-        For dict configs also checks the camelCase alias (e.g. ``sendProgress``
-        for ``send_progress``) so raw JSON/TOML configs work alongside
-        Pydantic models.
-        """
-        if isinstance(section, dict):
-            value = section.get(key)
-            if value is None:
-                camel = _BOOL_CAMEL_ALIASES.get(key)
-                if camel:
-                    value = section.get(camel)
-            return value if isinstance(value, bool) else default
-        value = getattr(section, key, None)
-        return value if isinstance(value, bool) else default
-
     def _channel_token(self, name: str, channel: BaseChannel) -> str | None:
         """The bot token a token channel (Telegram, Discord) polls with, if lockable."""
         from nanobot.channels.token_lock import TOKEN_LOCK_CHANNELS, lockable_token
@@ -411,7 +386,11 @@ class ChannelManager:
         if kind not in TOKEN_LOCK_CHANNELS and name.partition(":")[0] not in TOKEN_LOCK_CHANNELS:
             return None
         config = getattr(channel, "config", None)
-        token = config.get("token") if isinstance(config, dict) else getattr(config, "token", None)
+        token: object = (
+            cast(dict[str, Any], config).get("token")
+            if isinstance(config, dict)
+            else getattr(config, "token", None)
+        )
         return lockable_token(token)
 
     def _lock_channel_token(self, name: str, channel: BaseChannel) -> bool:
@@ -453,7 +432,7 @@ class ChannelManager:
         return True
 
     def _release_channel_token(self, name: str) -> None:
-        token_locks = getattr(self, "_token_locks", None) or {}
+        token_locks: dict[str, Any] = getattr(self, "_token_locks", None) or {}
         lock = token_locks.pop(name, None)
         if lock is not None:
             lock.release()

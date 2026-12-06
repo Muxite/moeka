@@ -118,7 +118,9 @@ def load_config(config_path: Path | None = None) -> Config:
     global _schema_refs_ready
     if not _schema_refs_ready:
         try:
-            from nanobot.config.schema import _resolve_tool_config_refs
+            from nanobot.config.schema import (
+                _resolve_tool_config_refs,  # pyright: ignore[reportPrivateUsage]
+            )
 
             _resolve_tool_config_refs()
             _schema_refs_ready = True
@@ -210,7 +212,7 @@ def load_config(config_path: Path | None = None) -> Config:
 def config_from_sources(
     *,
     config: Config | None = None,
-    config_dict: dict | None = None,
+    config_dict: dict[str, Any] | None = None,
     config_path: Path | str | None = None,
 ) -> tuple[Config, bool]:
     """Resolve a :class:`Config` from at most one source — files optional.
@@ -241,7 +243,9 @@ def config_from_sources(
 
     # Resolve forward refs before any in-memory model_validate (load_config does
     # this itself; the data routes need it too).
-    from nanobot.config.schema import _resolve_tool_config_refs
+    from nanobot.config.schema import (
+        _resolve_tool_config_refs,  # pyright: ignore[reportPrivateUsage]
+    )
     try:
         _resolve_tool_config_refs()
     except Exception:
@@ -273,7 +277,9 @@ def snapshot_config(source: Any) -> Config:
     snapshot = getattr(source, "snapshot", None)
     if callable(snapshot):
         return cast(Config, snapshot())
-    from nanobot.config.schema import _resolve_tool_config_refs
+    from nanobot.config.schema import (
+        _resolve_tool_config_refs,  # pyright: ignore[reportPrivateUsage]
+    )
 
     try:
         _resolve_tool_config_refs()
@@ -426,6 +432,7 @@ def _resolve_in_place(obj: Any) -> Any:
             copy.__pydantic_extra__ = new_extras
         return copy
     if isinstance(obj, dict):
+        obj = cast("dict[Any, Any]", obj)
         base_path = _RESOLVE_PATH.get()
         resolved_dict: dict[Any, Any] = {}
         for k, v in obj.items():
@@ -436,6 +443,7 @@ def _resolve_in_place(obj: Any) -> Any:
                 _RESOLVE_PATH.reset(token)
         return resolved_dict if any(resolved_dict[k] is not obj[k] for k in obj) else obj
     if isinstance(obj, list):
+        obj = cast("list[Any]", obj)
         base_path = _RESOLVE_PATH.get()
         resolved_list: list[Any] = []
         for i, v in enumerate(obj):

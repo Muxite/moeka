@@ -97,17 +97,21 @@ jobs:
                   python_required=true
                   docker_required=true
                   ;;
-                tests/test_docker.sh)
-                  docker_required=true
-                  ;;
-                pyproject.toml|hatch_build.py|scripts/install_channel_dependencies.py)
+                pyproject.toml|uv.lock|hatch_build.py|scripts/install_channel_dependencies.py)
                   python_required=true
                   docker_required=true
                   ;;
-                tests/*|conftest.py|uv.lock|scripts/*)
+                scripts/container-entrypoint.sh)
+                  docker_required=true
+                  ;;
+                moeka/*)
+                  python_required=true
+                  docker_required=true
+                  ;;
+                tests/*|conftest.py|scripts/*)
                   python_required=true
                   ;;
-                Dockerfile|Dockerfile.*|.dockerignore|docker-compose*.yml|entrypoint.sh|render-config.json|README.md|LICENSE|THIRD_PARTY_NOTICES.md)
+                Dockerfile|Dockerfile.*|.dockerignore|compose*.yaml|templates/*|render-config.json|README.md|LICENSE|THIRD_PARTY_NOTICES.md)
                   docker_required=true
                   ;;
                 tui/*)
@@ -154,13 +158,8 @@ jobs:
             python-version: "3.14"
             coverage: true
             pytest_args: "-n auto --dist loadfile --ignore=tests/cli/test_commands.py"
-          - name: Windows, 3.14
-            os: windows-latest
-            python-version: "3.14"
-            coverage: false
-            # Real PowerShell/process-tree tests run serially in a separate
-            # job. Keep them out of xdist so workers never share a console.
-            pytest_args: "-n auto --dist loadfile --ignore=tests/cli/test_commands.py --ignore=tests/tools/test_exec_platform.py"
+          # No full-suite Windows leg: moeka deploys only to Linux containers.
+          # Windows process compatibility and the Windows TUI build still run.
 
     steps:
       - uses: actions/checkout@v4
@@ -395,56 +394,83 @@ jobs:
     if: needs.changes.outputs.docker_required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      MOEKA_IMAGE: moeka:test
+      COMPOSE_PROJECT_NAME: moekaci
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build image with default channel dependencies
-        run: docker build -t nanobot:test .
+      - name: Build image
+        run: docker build -t moeka:test .
 
-      - name: Verify Docker Compose startup and privilege boundary
+      - name: Verify compose security settings
         env:
-          HOME: ${{ runner.temp }}
+          MOEKA_TOKEN_ISSUE_SECRET: ci-only-not-a-secret
         run: |
-          docker compose run --rm --no-deps --build -T nanobot-cli status
-          docker compose run --rm --no-deps -T --entrypoint sh nanobot-cli -s <<'OUTER'
-          set -eu
-          field() {
-            awk -v key="$1:" '$1 == key { print $2 }' /proc/self/status
-          }
-          test "$(id -u)" = "0"
-          test "$(field NoNewPrivs)" = "1"
-          setpriv --reuid=nanobot --regid=nanobot --init-groups sh -s <<'INNER'
+          docker compose config --format json > "${RUNNER_TEMP}/compose.json"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          config = json.loads(Path(os.environ["RUNNER_TEMP"], "compose.json").read_text())
+          service = config["services"]["moeka"]
+          assert service["user"] == "1000:1000", service.get("user")
+          assert service["cap_drop"] == ["ALL"], service.get("cap_drop")
+          assert not service.get("cap_add"), service.get("cap_add")
+          assert "no-new-privileges:true" in service["security_opt"]
+          assert not service.get("privileged")
+          for port in service["ports"]:
+              assert port["host_ip"] == "127.0.0.1", port
+          PY
+
+      - name: Verify entrypoint refuses to start without a token secret
+        run: |
+          set +e
+          docker run --rm moeka:test status
+          code=$?
+          set -e
+          test "$code" = "2"
+
+      - name: Verify gateway starts healthy under compose
+        env:
+          MOEKA_TOKEN_ISSUE_SECRET: ci-only-not-a-secret
+        run: |
+          docker compose up -d --no-build
+          for _ in $(seq 1 60); do
+            state="$(docker inspect -f '{{.State.Health.Status}}' moekaci-moeka-1)"
+            [ "$state" = "healthy" ] && break
+            [ "$state" = "unhealthy" ] && break
+            sleep 2
+          done
+          docker compose logs --no-color | tail -50
+          test "$state" = "healthy"
+          curl -fsS http://127.0.0.1:18790/health
+
+      - name: Verify privilege boundary inside the running container
+        env:
+          MOEKA_TOKEN_ISSUE_SECRET: ci-only-not-a-secret
+        run: |
+          docker compose exec -T moeka sh -s <<'INNER'
           set -eu
           field() {
             awk -v key="$1:" '$1 == key { print $2 }' /proc/self/status
           }
           test "$(id -u)" = "1000"
+          test "$(id -g)" = "1000"
           test "$(field NoNewPrivs)" = "1"
-          for capability_set in CapInh CapPrm CapEff CapAmb; do
+          for capability_set in CapInh CapPrm CapEff CapBnd CapAmb; do
             test "$(field "$capability_set")" = "0000000000000000"
           done
+          test ! -w /app
+          test ! -w /app/nanobot
+          test ! -w /opt/venv
+          test -w /data/ws
           INNER
-          OUTER
-          docker compose -f docker-compose.yml -f docker-compose.bwrap.yml --profile cli \
-            config --format json > "${RUNNER_TEMP}/bwrap-compose.json"
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
 
-          config = json.loads(Path(os.environ["RUNNER_TEMP"], "bwrap-compose.json").read_text())
-          for service_name in ("nanobot-gateway", "nanobot-api", "nanobot-cli"):
-              service = config["services"][service_name]
-              assert {"CHOWN", "SETGID", "SETUID", "SYS_ADMIN"} <= set(service["cap_add"])
-              assert "no-new-privileges:true" in service["security_opt"]
-          PY
-
-      - name: Verify default WhatsApp dependencies
-        run: docker run --rm --entrypoint python nanobot:test -c "import neonize, segno"
-
-      - name: Verify runtime dependency permissions
-        run: >-
-          docker run --rm --user 1000:1000 --entrypoint sh nanobot:test -c
-          'test -w /app/.venv && test ! -w /app && test ! -w /app/nanobot &&
-          python -m scripts.install_channel_dependencies discord && python -c "import discord"'
+      - name: Tear down
+        if: always()
+        env:
+          MOEKA_TOKEN_ISSUE_SECRET: ci-only-not-a-secret
+        run: docker compose down -v

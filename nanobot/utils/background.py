@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from typing import Any
 
 from loguru import logger
 
 
-def log_task_exceptions(*, name: str) -> Callable[[asyncio.Task], None]:
+def log_task_exceptions(*, name: str) -> Callable[[asyncio.Task[Any]], None]:
     """Return a done-callback that drains and logs swallowed task exceptions.
 
     Use as::
@@ -26,7 +27,7 @@ def log_task_exceptions(*, name: str) -> Callable[[asyncio.Task], None]:
     the gateway logs instead of being silently dropped at GC time.
     """
 
-    def _callback(task: asyncio.Task) -> None:
+    def _callback(task: asyncio.Task[Any]) -> None:
         try:
             if task.cancelled():
                 return

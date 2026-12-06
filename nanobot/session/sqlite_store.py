@@ -52,17 +52,17 @@ from nanobot.providers.base import ProviderConversationState
 from nanobot.security.workspace_access import WORKSPACE_SCOPE_METADATA_KEY
 from nanobot.session.history_visibility import is_hidden_history_message
 from nanobot.session.manager import (
-    _SESSION_LIST_PREVIEW_MAX_CHARS,
-    _SESSION_LIST_PREVIEW_MAX_RECORDS,
-    _SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,
+    _SESSION_LIST_PREVIEW_MAX_CHARS,  # pyright: ignore[reportPrivateUsage]
+    _SESSION_LIST_PREVIEW_MAX_RECORDS,  # pyright: ignore[reportPrivateUsage]
+    _SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,  # pyright: ignore[reportPrivateUsage]
     JsonlSessionStore,
     Session,
     SessionInfo,
     SessionMetadataPayload,
     SessionPayload,
     SessionRestoreResult,
-    _message_preview_text,
-    _metadata_title,
+    _message_preview_text,  # pyright: ignore[reportPrivateUsage]
+    _metadata_title,  # pyright: ignore[reportPrivateUsage]
 )
 from nanobot.session.model_selection import model_preset_from_metadata
 from nanobot.session.recovery import recovery_state_from_metadata
@@ -162,10 +162,10 @@ class SqliteSessionStore:
             timeout=_SESSION_MIGRATION_LOCK_TIMEOUT_SECONDS,
         )
         with migration_lock:
-            workspace_id = JsonlSessionStore._load_or_create_workspace_id(  # noqa: SLF001
+            workspace_id = JsonlSessionStore._load_or_create_workspace_id(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
                 canonical_workspace, root,
             )
-            workspace_id = JsonlSessionStore._claim_workspace_namespace(  # noqa: SLF001
+            workspace_id = JsonlSessionStore._claim_workspace_namespace(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
                 root, canonical_workspace, workspace_id,
             )
             self.sessions_dir = ensure_dir(root / workspace_id)
@@ -421,18 +421,20 @@ class SqliteSessionStore:
                 if not isinstance(parsed, dict):
                     logger.warning("Skipping non-object message row in session {}", key)
                     continue
-                messages.append(parsed)
+                messages.append(cast("dict[str, Any]", parsed))
             created_at = updated_at = None
             with suppress(ValueError, TypeError):
                 created_at = datetime.fromisoformat(row[0])
             with suppress(ValueError, TypeError):
                 updated_at = datetime.fromisoformat(row[1])
+            metadata_raw: object
             try:
-                metadata = json.loads(row[2]) if row[2] else {}
+                metadata_raw = json.loads(row[2]) if row[2] else {}
             except json.JSONDecodeError:
-                metadata = {}
-            if not isinstance(metadata, dict):
-                metadata = {}
+                metadata_raw = {}
+            metadata: dict[str, Any] = (
+                cast("dict[str, Any]", metadata_raw) if isinstance(metadata_raw, dict) else {}
+            )
             provider_state = ProviderConversationState.from_private_record(
                 metadata.pop("_provider_state", None)
             )
@@ -458,7 +460,7 @@ class SqliteSessionStore:
         write is durable on filesystems with write-back caching.
         """
         conn = self._conn()
-        rows = []
+        rows: list[tuple[str, int, Any, Any, str]] = []
         for seq, msg in enumerate(session.messages):
             rows.append((
                 session.key,
@@ -540,12 +542,14 @@ class SqliteSessionStore:
             ).fetchone()
             if row is None:
                 return False
+            metadata_raw: object
             try:
-                metadata = json.loads(row[0]) if row[0] else {}
+                metadata_raw = json.loads(row[0]) if row[0] else {}
             except json.JSONDecodeError:
-                metadata = {}
-            if not isinstance(metadata, dict):
-                metadata = {}
+                metadata_raw = {}
+            metadata: dict[str, Any] = (
+                cast("dict[str, Any]", metadata_raw) if isinstance(metadata_raw, dict) else {}
+            )
             metadata.update(updates)
             conn.execute(
                 "UPDATE sessions SET metadata = ? WHERE key = ?",
@@ -582,12 +586,14 @@ class SqliteSessionStore:
             ).fetchone()
             if row is None:
                 return None
+            metadata_raw: object
             try:
-                metadata = json.loads(row[3]) if row[3] else {}
+                metadata_raw = json.loads(row[3]) if row[3] else {}
             except json.JSONDecodeError:
-                metadata = {}
-            if not isinstance(metadata, dict):
-                metadata = {}
+                metadata_raw = {}
+            metadata: dict[str, Any] = (
+                cast("dict[str, Any]", metadata_raw) if isinstance(metadata_raw, dict) else {}
+            )
             # Never surface the provider-private continuation blob (may hold
             # encrypted reasoning items) through the WebUI metadata route.
             metadata.pop("_provider_state", None)
@@ -614,10 +620,12 @@ class SqliteSessionStore:
             logger.exception("Failed to list sessions")
             return []
         for row in rows:
+            metadata_raw: object
             try:
-                metadata = json.loads(row[3]) if row[3] else {}
+                metadata_raw = json.loads(row[3]) if row[3] else {}
             except json.JSONDecodeError:
-                metadata = {}
+                metadata_raw = {}
+            metadata: dict[str, Any] = cast("dict[str, Any]", metadata_raw)
             info = cast(dict[str, Any], {
                 "key": row[0],
                 "created_at": row[1],
@@ -714,7 +722,7 @@ class SqliteSessionStore:
         conflicts: list[Path] = []
         for row in self.list_sessions():
             key = row.get("key")
-            if not isinstance(key, str):
+            if not isinstance(key, str):  # pyright: ignore[reportUnnecessaryIsInstance]
                 continue
             dumped = self.dump_jsonl(key)
             if dumped is None:
@@ -1062,12 +1070,12 @@ def _find_existing_sessions_db(workspace: Path, root: Path) -> Path | None:
     marker = workspace / ".nanobot" / "workspace-id"
     if marker.is_file() and not marker.is_symlink():
         try:
-            workspace_id = JsonlSessionStore._read_workspace_id(marker)  # noqa: SLF001
+            workspace_id = JsonlSessionStore._read_workspace_id(marker)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         except (OSError, RuntimeError, ValueError):
             workspace_id = None
     if workspace_id is None and root.is_dir():
         try:
-            workspace_id = JsonlSessionStore._find_workspace_namespace(  # noqa: SLF001
+            workspace_id = JsonlSessionStore._find_workspace_namespace(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
                 workspace, root,
             )
         except (OSError, RuntimeError):

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from nanobot.capabilities.types import NONE, is_type
 
@@ -61,13 +61,14 @@ def _string_list(field: str, value: object) -> list[str]:
     if not isinstance(value, list):
         raise ManifestError(field, f"must be a list, got {type(value).__name__}")
     seen: set[object] = set()
-    for item in value:
+    items = cast("list[object]", value)
+    for item in items:
         if not isinstance(item, str):
             raise ManifestError(field, f"entries must be strings, got {item!r}")
         if item in seen:
             raise ManifestError(field, f"duplicate entry {item!r}")
         seen.add(item)
-    return list(value)
+    return cast("list[str]", items)
 
 
 def _types(field: str, value: object, *, allow_none: bool) -> tuple[str, ...]:
@@ -88,6 +89,7 @@ def parse_io(raw: object) -> IOSpec | None:
         return raw
     if not isinstance(raw, Mapping):
         raise ManifestError("io", f"must be a mapping, got {type(raw).__name__}")
+    raw = cast("Mapping[str, object]", raw)
     unknown = sorted(str(key) for key in raw if key not in _IO_KEYS)
     if unknown:
         raise ManifestError(f"io.{unknown[0]}", f"unknown field (expected one of {_IO_KEYS})")
@@ -96,6 +98,7 @@ def parse_io(raw: object) -> IOSpec | None:
     inputs_any: tuple[str, ...] = ()
     inputs = raw.get("inputs")
     if isinstance(inputs, Mapping):
+        inputs = cast("Mapping[str, object]", inputs)
         bad = sorted(str(key) for key in inputs if key not in _INPUT_KEYS)
         if bad:
             raise ManifestError(f"io.inputs.{bad[0]}", "unknown field (expected 'all' or 'any')")
@@ -128,7 +131,10 @@ def validate_skill(path: str | Path) -> list[str]:
     frontmatter ``name`` equal to the directory name, hyphen-case, <= 64 chars, and a
     1-1024 char ``description``) and, when present, a parseable ``io`` block.
     """
-    from nanobot.agent.skills import _SKILL_NAME, parse_skill_metadata
+    from nanobot.agent.skills import (
+        _SKILL_NAME,  # pyright: ignore[reportPrivateUsage]
+        parse_skill_metadata,
+    )
 
     skill_file = Path(path)
     if skill_file.is_dir():

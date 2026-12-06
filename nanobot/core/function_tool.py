@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import enum
 import functools
 import inspect
 import types
 import typing
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
-from typing import Any, get_args, get_origin, get_type_hints
+from typing import Any, cast, get_args, get_origin, get_type_hints
 
 from nanobot.agent.tools.base import Tool, ToolResult, capability_request
 
@@ -25,7 +26,7 @@ if typing.TYPE_CHECKING:
     from nanobot.kernel.policy import CapabilityRequest
 
 # Python annotation -> JSON Schema "type" string.
-_PY_TO_JSON: dict[type, str] = {
+_PY_TO_JSON: dict[type[Any], str] = {
     str: "string",
     bool: "boolean",
     int: "integer",
@@ -73,9 +74,9 @@ def _json_type_for(annotation: Any) -> dict[str, Any]:
 
     if isinstance(annotation, type):
         # Enum -> enum of member values.
-        if issubclass(annotation, __import__("enum").Enum):
+        if issubclass(annotation, enum.Enum):
             return {"enum": [m.value for m in annotation]}
-        json_type = _PY_TO_JSON.get(annotation)
+        json_type = _PY_TO_JSON.get(cast("type[Any]", annotation))
         if json_type:
             return {"type": json_type}
 
@@ -132,12 +133,12 @@ def _field_values(value: Any) -> Any:
         data = {k: _field_values(v) for k, v in value.__dict__.items()}
         extra = getattr(value, "__pydantic_extra__", None)
         if isinstance(extra, dict):
-            data.update({k: _field_values(v) for k, v in extra.items()})
+            data.update({k: _field_values(v) for k, v in cast("dict[Any, Any]", extra).items()})
         return data
     if isinstance(value, (list, tuple)):
-        return [_field_values(v) for v in value]
+        return [_field_values(v) for v in cast("list[Any] | tuple[Any, ...]", value)]
     if isinstance(value, dict):
-        return {k: _field_values(v) for k, v in value.items()}
+        return {k: _field_values(v) for k, v in cast("dict[Any, Any]", value).items()}
     return value
 
 
@@ -222,7 +223,7 @@ class FunctionTool(Tool):
             self.output_schema = output_model.model_json_schema()
         if isinstance(capabilities, str):
             raise TypeError("FunctionTool capabilities must be a sequence, not a str")
-        declared = []
+        declared: list[CapabilityRequest] = []
         for item in capabilities:
             if isinstance(item, str):
                 item = capability_request(item)
@@ -272,7 +273,7 @@ class FunctionTool(Tool):
             result = await result
         if self._output_model is not None:
             return self._typed_result(result)
-        return result if isinstance(result, (str, list)) else str(result)
+        return cast("str | list[Any]", result) if isinstance(result, (str, list)) else str(result)
 
     def _typed_result(self, result: Any) -> ToolResult:
         """Validate *result* against ``output_model`` (see the class docstring)."""
@@ -295,7 +296,7 @@ class FunctionTool(Tool):
                 # "never"), so a model_construct()-ed or mutated instance would pass
                 # unchecked. Validate its raw field VALUES (by field name), not its
                 # serialized dump, which aliases, exclude=True and serializers change.
-                model = self._output_model.model_validate(
+                model = cast("type[BaseModel]", self._output_model).model_validate(
                     _field_values(result), by_name=True,
                 )
             else:

@@ -82,10 +82,11 @@ def drop_session_history(
             entry: object = json.loads(line)
         except json.JSONDecodeError:
             entry = None
+        entry_dict = cast("dict[str, Any]", entry) if isinstance(entry, dict) else None
         if (
-            isinstance(entry, dict)
-            and entry.get("session_key") == session_key
-            and (generation is None or entry.get("gen", 0) == generation)
+            entry_dict is not None
+            and entry_dict.get("session_key") == session_key
+            and (generation is None or entry_dict.get("gen", 0) == generation)
         ):
             continue
         kept.append(line)
@@ -110,6 +111,8 @@ class MemoryStore:
     """Pure file I/O for memory files: MEMORY.md, history.jsonl, SOUL.md, USER.md."""
 
     _DEFAULT_MAX_HISTORY = 1000
+    # Set by the agent loop once the job record exists (spec 015); ``None`` = no gate.
+    new_skill_gate: Callable[[str], str | None] | None = None
     # Durable files whose real working-tree delta grounds Dream commit messages.
     # Deliberately excludes memory/.dream_cursor so progress bookkeeping never
     # appears as a durable-memory edit in the audit record.
@@ -792,7 +795,7 @@ class MemoryStore:
             read_cls, edit_cls = PendingReadFileTool, PendingEditFileTool
             patch_cls, write_cls = PendingApplyPatchTool, PendingWriteFileTool
             staging = {"skills_root": skills_dir, "pending_root": pending_dir(workspace)}
-            gate = getattr(self, "new_skill_gate", None)
+            gate = self.new_skill_gate
             if gate is not None:
                 staging["new_skill_gate"] = gate
 

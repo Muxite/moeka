@@ -74,7 +74,7 @@ class JobStatusTool(Tool):
         recent = [j for j in store.recent(8) if j.state not in {x.state for x in active}]
         if not active and not recent:
             return "No jobs recorded yet."
-        out = []
+        out: list[str] = []
         if active:
             out.append("Active:")
             out += [f"  {j.id} [{j.state.value}] {j.role or 'chat'}: {j.request_text[:80]}"

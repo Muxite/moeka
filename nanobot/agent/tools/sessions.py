@@ -150,7 +150,7 @@ def _last_visible_message_at(sessions: SessionManager, key: str) -> str | None:
     bounded so listing stays cheap for very long sessions.
     """
     try:
-        conn = get_store(sessions)._conn()  # noqa: SLF001
+        conn = get_store(sessions)._conn()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         rows = conn.execute(
             "SELECT data FROM messages WHERE session_key = ? ORDER BY seq DESC LIMIT ?",
             (key, _UPDATED_AT_SCAN_MESSAGES),
@@ -160,10 +160,13 @@ def _last_visible_message_at(sessions: SessionManager, key: str) -> str | None:
     latest: str | None = None
     for (data,) in rows:
         try:
-            item = json.loads(data)
+            loaded: object = json.loads(data)
         except json.JSONDecodeError:
             continue
-        if not isinstance(item, dict) or is_hidden_history_message(item):
+        if not isinstance(loaded, dict):
+            continue
+        item = cast("dict[str, Any]", loaded)
+        if is_hidden_history_message(item):
             continue
         if item.get("role") not in _VISIBLE_ROLES:
             continue
@@ -195,7 +198,7 @@ class _SessionAccess:
     def _messages(self, session_key: str, *, needle: str, limit: int) -> list[_SessionMessage]:
         payload = self._sessions.read_session_file(session_key)
         raw_messages = payload.get("messages") if payload is not None else None
-        messages = (
+        messages: list[object] = (
             [message for message in cast(list[object], raw_messages) if isinstance(message, dict)]
             if isinstance(raw_messages, list)
             else []

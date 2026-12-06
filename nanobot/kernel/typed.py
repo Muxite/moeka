@@ -41,7 +41,7 @@ lazily (Ruling C).
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -74,8 +74,9 @@ def result_schema_error(tool_name: str, problems: list[str]) -> ToolResult:
 def pydantic_problems(exc: Exception) -> list[str]:
     """``<path>: <msg>`` per pydantic error, paths in the ``a.b[0].c`` form."""
     errors = getattr(exc, "errors", None)
+    items: list[dict[str, Any]]
     try:
-        items = errors() if callable(errors) else []
+        items = cast("list[dict[str, Any]]", errors()) if callable(errors) else []
     except Exception:  # noqa: BLE001 - fall back to the type name
         items = []
     problems: list[str] = []
@@ -177,7 +178,9 @@ def validate_result(
         return _reject(name, ["(value): not valid JSON, expected a value matching the "
                               "declared output schema"], env, principal)
     try:
-        violations = Schema.schema_violations(value, schema, integral_floats=True)
+        violations = Schema.schema_violations(
+            value, cast("dict[str, Any]", schema), integral_floats=True,
+        )
     except Exception as exc:  # noqa: BLE001 - a schema the validator cannot apply fails closed
         logger.warning("tool {} output_schema could not be applied: {!r}", name, exc)
         return _reject(name, [f"(value): the output schema could not be applied "

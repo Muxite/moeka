@@ -369,7 +369,7 @@ class ExecTool(Tool):
         self.webui_allow_local_service_access = webui_allow_local_service_access
         self.path_prepend = path_prepend
         self.path_append = path_append
-        bind_env = self._exec_base_env() if sandbox_ro_binds or sandbox_rw_binds else {}
+        bind_env: Mapping[str, str] = self._exec_base_env() if sandbox_ro_binds or sandbox_rw_binds else {}
         self.sandbox_ro_binds = self._normalize_bind_roots(sandbox_ro_binds, bind_env)
         self.sandbox_rw_binds = self._normalize_bind_roots(sandbox_rw_binds, bind_env)
         self.allowed_env_keys = allowed_env_keys or []

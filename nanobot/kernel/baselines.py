@@ -29,7 +29,7 @@ import math
 import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 BaselineKind = str  # "deterministic" | "zero_shot" | "heuristic" | "other"
 
@@ -44,7 +44,7 @@ class Baseline:
     reference_cost_usd: float | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.family, str) or not self.family:
+        if not isinstance(cast("object", self.family), str) or not self.family:
             raise ValueError("baseline family must be a non-empty string")
         if self.reference_cost_usd is not None and self.reference_cost_usd < 0:
             raise ValueError("baseline reference_cost_usd must be non-negative")
@@ -71,7 +71,8 @@ class CostComparison:
 def _fields(event: Any) -> tuple[float | None, str, str | None]:
     """``(cost_usd, usage_source, tier)`` from a ``LedgerEvent`` or its trace dict."""
     if isinstance(event, Mapping):
-        return event.get("cost_usd"), event.get("usage_source") or "none", event.get("tier")
+        fields = cast("Mapping[str, Any]", event)
+        return fields.get("cost_usd"), fields.get("usage_source") or "none", fields.get("tier")
     return (
         getattr(event, "cost_usd", None),
         getattr(event, "usage_source", None) or "none",

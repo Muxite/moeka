@@ -53,7 +53,7 @@ class CapabilityEntry:
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
             raise ValueError(f"capability kind must be one of {KINDS}, got {self.kind!r}")
-        if self.io is not None and not isinstance(self.io, IOSpec):
+        if self.io is not None and not isinstance(self.io, IOSpec):  # pyright: ignore[reportUnnecessaryIsInstance]
             object.__setattr__(self, "io", parse_io(self.io))
         object.__setattr__(self, "available", bool(self.available))
 

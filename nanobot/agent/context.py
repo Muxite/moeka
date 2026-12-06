@@ -107,6 +107,8 @@ class ContextBuilder:
     _SKIPPABLE_DEFAULTS = {"AGENTS.md", "USER.md"}
     # moeka: hard cap on the "# Recent History" semantic-memory section (tokens).
     _MAX_HISTORY_TOKENS = 8_000
+    # Set by the agent loop once its tools are loaded; read for the capability summary.
+    registered_tools: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -422,7 +424,7 @@ class ContextBuilder:
         recent_cursors = {e["cursor"] for e in recent}
 
         # Semantically retrieve from the older portion if query and VecStore available
-        semantic_entries: list[dict] = []
+        semantic_entries: list[dict[str, Any]] = []
         if (
             query
             and self.vec_store
@@ -699,6 +701,9 @@ class ContextBuilder:
     ) -> list[dict[str, Any]]:
         """Build a model transcript while preserving the fresh-turn boundary."""
         root = workspace or self.workspace
+        extra_prompt_kwargs: dict[str, Any] = (
+            {"attachments": list(transcript.media)} if transcript.media else {}
+        )
         messages: list[dict[str, Any]] = [
             {
                 "role": "system",
@@ -711,7 +716,7 @@ class ContextBuilder:
                     include_memory_recent_history=include_memory_recent_history,
                     session_key=session_key,
                     unified_session=unified_session,
-                    **({"attachments": list(transcript.media)} if transcript.media else {}),
+                    **extra_prompt_kwargs,
                 ),
             },
             *transcript.history,

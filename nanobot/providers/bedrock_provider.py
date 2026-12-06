@@ -115,7 +115,7 @@ class BedrockProvider(LLMProvider):
         if self.api_key:
             # R5: an API key is a bearer token handed to this session explicitly,
             # instead of being written to os.environ for botocore to discover.
-            botocore_session.register_component(
+            botocore_session.register_component(  # pyright: ignore[reportUnknownMemberType]
                 "token_provider", _ExplicitBearerTokenProvider(self.api_key)
             )
             config_kwargs["signature_version"] = "bearer"

@@ -127,7 +127,7 @@ class Hit:
 def _since_iso(since: datetime | str | None) -> str | None:
     if since is None or isinstance(since, str):
         return since
-    if isinstance(since, datetime):
+    if isinstance(since, datetime):  # pyright: ignore[reportUnnecessaryIsInstance]
         if since.tzinfo is None:
             raise ValueError("since must be timezone-aware (chunks are stamped in UTC)")
         return since.astimezone(timezone.utc).isoformat()
@@ -213,7 +213,7 @@ class DocStore:
         with self._lock:
             result = fn(self._store())
         if self._registry is not None:
-            self._registry._touch(self)
+            self._registry._touch(self)  # pyright: ignore[reportPrivateUsage]
         return result
 
     def _release(self) -> None:
@@ -233,7 +233,7 @@ class DocStore:
             self._pins += 1
             store = self._store()
         if self._registry is not None:
-            self._registry._touch(self)
+            self._registry._touch(self)  # pyright: ignore[reportPrivateUsage]
         return store
 
     def _pin_store(self) -> VecStore:
@@ -276,7 +276,7 @@ class DocStore:
         Returns 0 for blank text or when neither retrieval backend is usable.
         """
         self._refuse_write("add")
-        if not isinstance(text, str):
+        if not isinstance(text, str):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"text must be a str, got {type(text).__name__}")
         tag_list = _tags(tags)
         return self._run(lambda v: v.add_documents(
@@ -303,7 +303,7 @@ class DocStore:
         """
         if mode not in _SEARCH_MODES:
             raise ValueError(f"unknown search mode {mode!r}; use one of {sorted(_SEARCH_MODES)}")
-        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError(f"k must be a positive int, got {k!r}")
         tag_list = _tags(tags) if tags is not None else None
         since_iso = _since_iso(since)
@@ -340,7 +340,7 @@ class DocStore:
 
     def set_meta(self, key: str, value: str) -> None:
         self._refuse_write("set_meta")
-        if not isinstance(value, str):
+        if not isinstance(value, str):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"meta values are strings, got {type(value).__name__}")
         self._run(lambda v: v.set_meta(key, value))
 
@@ -371,7 +371,7 @@ def _tags(tags: Iterable[str]) -> list[str]:
         raise TypeError("tags must be an iterable of strings, not a str")
     out = list(tags)
     for tag in out:
-        if not isinstance(tag, str) or not tag:
+        if not isinstance(tag, str) or not tag:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError(f"tags must be non-empty strings, got {tag!r}")
     return out
 
@@ -459,7 +459,7 @@ class _MemoryRegistry:
                 for victim_key, victim in list(self._open.items()):
                     if excess <= 0:
                         break
-                    if victim is store or victim._pinned:
+                    if victim is store or victim._pinned:  # pyright: ignore[reportPrivateUsage]
                         continue
                     del self._open[victim_key]
                     victims.append(victim)
@@ -467,7 +467,7 @@ class _MemoryRegistry:
         # Outside the registry lock: a victim busy in another thread finishes its
         # call first (its own lock), then closes.
         for victim in victims:
-            victim._release()
+            victim._release()  # pyright: ignore[reportPrivateUsage]
 
     def open_paths(self) -> list[Path]:
         """Files currently counted as open, least recently used first (for tests)."""
@@ -482,7 +482,7 @@ class _MemoryRegistry:
             stores = {id(s): s for s in [*self._handles.values(), *self._open.values()]}
             self._open.clear()
         for store in stores.values():
-            store._shutdown()
+            store._shutdown()  # pyright: ignore[reportPrivateUsage]
 
 
 # -- the agent action ----------------------------------------------------------------
@@ -529,7 +529,7 @@ def search_documents_tool(stores: Callable[[str], DocStore], scopes: Sequence[st
                 f"Error: unknown document scope {scope!r}; allowed scopes: "
                 + ", ".join(allowed)
             )
-        if not isinstance(query, str) or not query.strip():
+        if not isinstance(query, str) or not query.strip():  # pyright: ignore[reportUnnecessaryIsInstance]
             return ToolResult.error("Error: query must be a non-empty string")
         k = max(1, min(int(k), _MAX_TOOL_K))
         results = await asyncio.to_thread(_search, query, scope, k)

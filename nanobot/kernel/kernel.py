@@ -54,7 +54,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from loguru import logger
 
@@ -63,13 +63,17 @@ from nanobot.kernel.hostenv import Environment
 from nanobot.kernel.trace import Tracer
 
 if TYPE_CHECKING:
+    from nanobot.agent.memory import MemoryStore
     from nanobot.kernel.agent import Agent, AgentSpec
     from nanobot.kernel.baselines import BaselineRegistry
     from nanobot.kernel.budget import Budget, ResponseCache
     from nanobot.kernel.env import CoreEnvironment
-    from nanobot.kernel.epistemics import Epistemics
+    from nanobot.kernel.epistemics import Epistemics, ReadOnlyEpistemics
     from nanobot.kernel.llm import LLM
-    from nanobot.kernel.memory import DocStore, _MemoryRegistry
+    from nanobot.kernel.memory import (
+        DocStore,
+        _MemoryRegistry,  # pyright: ignore[reportPrivateUsage]
+    )
     from nanobot.kernel.policy import PermissionPolicy
     from nanobot.kernel.registry import PluginRegistry
     from nanobot.kernel.sessions import Sessions
@@ -99,7 +103,7 @@ class Kernel:
         consumer: str | None = None,
         attach: str = "write",
     ) -> None:
-        if not isinstance(env, Environment):
+        if not isinstance(cast("object", env), Environment):
             raise TypeError(
                 f"Kernel(env) needs a moeka Environment, got {type(env).__name__}; "
                 "build one with Environment.for_host(...) or Environment.from_config(...)"
@@ -109,13 +113,13 @@ class Kernel:
         from nanobot.kernel.budget import Budget, ResponseCache
         from nanobot.kernel.variants import Variant
 
-        if budget is not None and not isinstance(budget, Budget):
+        if budget is not None and not isinstance(cast("object", budget), Budget):
             raise TypeError(
                 f"budget must implement admit/settle/release, got {type(budget).__name__}"
             )
-        if cache is not None and not isinstance(cache, ResponseCache):
+        if cache is not None and not isinstance(cast("object", cache), ResponseCache):
             raise TypeError(f"cache must implement get/put, got {type(cache).__name__}")
-        if variant is not None and not isinstance(variant, Variant):
+        if variant is not None and not isinstance(cast("object", variant), Variant):
             raise TypeError(f"variant must be a Variant, got {type(variant).__name__}")
         if policy is not None and not callable(getattr(policy, "decide", None)):
             raise TypeError(
@@ -124,21 +128,21 @@ class Kernel:
         if plugins is not None:
             from nanobot.kernel.registry import PluginRegistry
 
-            if not isinstance(plugins, PluginRegistry):
+            if not isinstance(cast("object", plugins), PluginRegistry):
                 raise TypeError(f"plugins must be a PluginRegistry, got {type(plugins).__name__}")
-        if solvers is not None and not isinstance(solvers, _solvers.SolverRegistry):
+        if solvers is not None and not isinstance(cast("object", solvers), _solvers.SolverRegistry):
             raise TypeError(f"solvers must be a SolverRegistry, got {type(solvers).__name__}")
-        if baselines is not None and not isinstance(baselines, _baselines.BaselineRegistry):
+        if baselines is not None and not isinstance(cast("object", baselines), _baselines.BaselineRegistry):
             raise TypeError(
                 f"baselines must be a BaselineRegistry, got {type(baselines).__name__}"
             )
-        if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) \
+        if isinstance(max_concurrency, bool) or not isinstance(cast("object", max_concurrency), int) \
                 or max_concurrency < 1:
             raise ValueError(f"max_concurrency must be a positive int, got {max_concurrency!r}")
-        if isinstance(action_workers, bool) or not isinstance(action_workers, int) \
+        if isinstance(action_workers, bool) or not isinstance(cast("object", action_workers), int) \
                 or action_workers < 1:
             raise ValueError(f"action_workers must be a positive int, got {action_workers!r}")
-        if consumer is not None and (not isinstance(consumer, str) or not consumer.strip()):
+        if consumer is not None and (not isinstance(cast("object", consumer), str) or not consumer.strip()):
             raise ValueError(f"consumer must be a non-empty string, got {consumer!r}")
         if attach not in ("write", "read_only"):
             raise ValueError(f"attach must be 'write' or 'read_only', got {attach!r}")
@@ -149,7 +153,7 @@ class Kernel:
 
         self._read_only = attach == "read_only"
         self._instance_lock = None
-        self._lock_finalizer: weakref.finalize | None = None
+        self._lock_finalizer: weakref.finalize[..., object] | None = None
         if self._read_only:
             if not env.paths.state_dir.is_dir():
                 raise ReadOnlyKernelError(
@@ -229,7 +233,7 @@ class Kernel:
         self._session_locks: dict[str, asyncio.Lock] = {}
         # Task 11: document stores and the epistemic facade (both built lazily).
         self._memory_registry: _MemoryRegistry | None = None
-        self._epistemics: Epistemics | None = None
+        self._epistemics: Epistemics | ReadOnlyEpistemics | None = None
         # Built eagerly (cheap: no provider is made until a call needs one). A lazy
         # build would need a lock that close() holds while it waits on the loop
         # thread, where an agent's first build asks for ``kernel.llm``.
@@ -374,7 +378,8 @@ class Kernel:
                     else:
                         self._epistemics = Epistemics(self._core_env)
                 epi = self._epistemics
-        return epi
+        # ``ReadOnlyEpistemics`` is the read-only facade of the same surface.
+        return cast("Epistemics", epi)
 
     def memory(self, scope: str | None = None, *, path: str | Path | None = None) -> DocStore:
         """The document store for *scope* (``<state_dir>/memory/<scope>.db``; ``None`` is
@@ -389,7 +394,9 @@ class Kernel:
                 if self._closed or self._closing:
                     raise RuntimeError("kernel is closed")
                 if self._memory_registry is None:
-                    from nanobot.kernel.memory import _MemoryRegistry
+                    from nanobot.kernel.memory import (
+                        _MemoryRegistry,  # pyright: ignore[reportPrivateUsage]
+                    )
 
                     vec = self._env.config.agents.defaults.vec
                     self._memory_registry = _MemoryRegistry(
@@ -413,7 +420,7 @@ class Kernel:
         from nanobot.kernel.agent import Agent, AgentSpec
 
         self._refuse_write("kernel.agent()")
-        if not isinstance(spec, AgentSpec):
+        if not isinstance(cast("object", spec), AgentSpec):
             raise TypeError(f"agent() needs an AgentSpec, got {type(spec).__name__}")
         shared: tuple[str, str, str] | None = None
         with self._agents_lock:
@@ -490,9 +497,9 @@ class Kernel:
 
         with self._agents_lock:
             agents = list(self._agents.values())
-        live = {}
+        live: dict[Path, MemoryStore] = {}
         for agent in agents:
-            loop = agent._loop
+            loop = agent._loop  # pyright: ignore[reportPrivateUsage]
             if loop is not None:
                 store = loop.context.memory
                 live[store.history_file] = store
@@ -507,7 +514,7 @@ class Kernel:
     # -- lifecycle -------------------------------------------------------
 
     def _reject_loop_thread(self, method: str) -> None:
-        if threading.current_thread() is self._bridge._thread:
+        if threading.current_thread() is self._bridge._thread:  # pyright: ignore[reportPrivateUsage]
             raise RuntimeError(
                 f"Kernel.{method}() called from the kernel's own loop thread would join "
                 "itself; close the kernel from host code instead"
@@ -528,7 +535,7 @@ class Kernel:
             with self._agents_lock:
                 self._closing = True
             self._close_agents()
-            self._usage._close()  # noqa: SLF001
+            self._usage._close()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
             self._close_action_pool()
             self._close_stores()
             self._close_llm()
@@ -582,7 +589,7 @@ class Kernel:
         with self._agents_lock:
             agents = list(self._agents.values())
             self._agents.clear()
-        if agents and self._bridge._state == "running":
+        if agents and self._bridge._state == "running":  # pyright: ignore[reportPrivateUsage]
             try:
                 self._bridge.run(self._aclose_agents(agents), timeout=30.0)
             except Exception as exc:  # noqa: BLE001 - closing must not fail the kernel close
@@ -612,19 +619,19 @@ class Kernel:
     async def _aclose_agents(agents: list[Agent]) -> None:
         for agent in agents:
             try:
-                await agent._aclose()
+                await agent._aclose()  # pyright: ignore[reportPrivateUsage]
             except BaseException as exc:  # noqa: BLE001 - close the others regardless
                 logger.warning("kernel: closing agent {!r} failed: {!r}", agent.spec.name, exc)
 
     def _close_llm(self) -> None:
         # From here on the LLM builds no pool provider (one built after its close
         # would never be closed); a host holding ``kernel.llm`` gets RuntimeError.
-        self._llm._refuse_new_providers()
+        self._llm._refuse_new_providers()  # pyright: ignore[reportPrivateUsage]
         # Pool providers' HTTP clients live on the loop thread: close them there,
         # before it stops. Never started = no client was ever used.
-        if self._bridge._state == "running":
+        if self._bridge._state == "running":  # pyright: ignore[reportPrivateUsage]
             try:
-                self._bridge.run(self._llm._aclose(), timeout=10.0)
+                self._bridge.run(self._llm._aclose(), timeout=10.0)  # pyright: ignore[reportPrivateUsage]
             except Exception as exc:  # noqa: BLE001 - closing must not fail the kernel close
                 logger.warning("kernel: closing LLM providers failed: {!r}", exc)
         # The cost ledger's usage store (shared by pool and host-registered

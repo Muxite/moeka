@@ -38,7 +38,7 @@ class Sampling:
         # the frozen value a tuple; a bare string would split into characters.
         if isinstance(self.stop, str):
             object.__setattr__(self, "stop", (self.stop,))
-        elif not isinstance(self.stop, tuple):
+        elif not isinstance(self.stop, tuple):  # pyright: ignore[reportUnnecessaryIsInstance]
             object.__setattr__(self, "stop", tuple(self.stop))
         if self.logit_bias is not None and not isinstance(self.logit_bias, FrozenMap):
             object.__setattr__(self, "logit_bias", FrozenMap(self.logit_bias))

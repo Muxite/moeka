@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from loguru import logger
 
@@ -70,10 +70,10 @@ class _ConfigSectionSource:
         if name == "runtime":
             return dict(self._runtime)
         config = self.snapshot()
-        if name not in type(config).model_fields:
+        if name not in cast("Any", type(config)).model_fields:
             return {}
         value = config.model_dump(by_alias=False, include={name}).get(name)
-        return value if isinstance(value, dict) else {}
+        return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
     def __repr__(self) -> str:
         return "ConfigSectionSource()"
@@ -211,7 +211,7 @@ def _collect_credentials(config: Any) -> tuple[dict[str, str], dict[str, str]]:
             env_values[ref] = value
     config_values: dict[str, str] = {}
     providers = config.providers
-    slots: dict[str, Any] = {n: getattr(providers, n) for n in type(providers).model_fields}
+    slots: dict[str, Any] = {n: getattr(providers, n) for n in cast("Any", type(providers)).model_fields}
     slots.update(providers.model_extra or {})
     for slot, prov in slots.items():
         key = getattr(prov, "api_key", None)
@@ -263,7 +263,7 @@ class _LegacyCredentialResolver(StaticCredentialResolver):
         return self._env_only.resolve(ref, scope)
 
 
-def _legacy_data_dir() -> Path:
+def _legacy_data_dir() -> Path:  # pyright: ignore[reportUnusedFunction]
     """Today's ``get_data_dir()`` value, without creating it (evaluated lazily)."""
     from nanobot.config import loader
 
@@ -389,7 +389,7 @@ class LegacyEnvironment:
             strict=False,
         )
         if paths.overlaps and not _OVERLAP_WARNED:
-            _OVERLAP_WARNED = True
+            _OVERLAP_WARNED = True  # pyright: ignore[reportConstantRedefinition]
             logger.warning(
                 "work_dir {} and state_dir {} overlap (legacy flat layout); allowed for now",
                 paths.work_dir,

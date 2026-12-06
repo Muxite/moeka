@@ -280,9 +280,10 @@ def image_gen_provider_configs(config: Config) -> dict[str, ProviderConfig]:
 
 def _image_usage(raw: object) -> tuple[int | None, int | None, float | None]:
     """``(input_tokens, output_tokens, cost_usd)`` from a response's ``usage``, if any."""
-    usage = raw.get("usage") if isinstance(raw, dict) else None
-    if not isinstance(usage, dict):
+    usage_obj = cast("dict[str, Any]", raw).get("usage") if isinstance(raw, dict) else None
+    if not isinstance(usage_obj, dict):
         return None, None, None
+    usage = cast("dict[str, Any]", usage_obj)
 
     def count(*names: str) -> int | None:
         for name in names:
@@ -354,7 +355,7 @@ def _metered_generate(generate: Any) -> Any:
                     key=self.api_key,
                     input_tokens=tokens_in,
                     output_tokens=tokens_out,
-                    units=len(images) if isinstance(images, list) else None,
+                    units=len(cast("list[Any]", images)) if isinstance(images, list) else None,
                     unit="images",
                     cost_usd=cost,
                     cost_billed=True if cost is not None else None,

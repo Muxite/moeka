@@ -9,7 +9,7 @@ from loguru import logger
 
 from nanobot.utils.helpers import ensure_dir
 
-_DEPRECATED_MOEKA_STATE_WARNED = False
+_deprecated_moeka_state_warned = False
 
 
 def get_state_home() -> Path:
@@ -29,17 +29,17 @@ def get_state_home() -> Path:
 
     :returns: Expanded absolute path (directory not guaranteed to exist).
     """
-    global _DEPRECATED_MOEKA_STATE_WARNED
+    global _deprecated_moeka_state_warned
     override = os.environ.get("MOEKA_WORKSPACE")
     if not override:
         legacy = os.environ.get("MOEKA_STATE")
         if legacy:
-            if not _DEPRECATED_MOEKA_STATE_WARNED:
+            if not _deprecated_moeka_state_warned:
                 logger.warning(
                     "MOEKA_STATE is deprecated; rename to MOEKA_WORKSPACE "
                     "(state and workspace are one directory now)."
                 )
-                _DEPRECATED_MOEKA_STATE_WARNED = True
+                _deprecated_moeka_state_warned = True
             override = legacy
     if not override:
         override = os.environ.get("NANOBOT_HOME")

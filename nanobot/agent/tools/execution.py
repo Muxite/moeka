@@ -138,6 +138,8 @@ async def _execute_tool_call(
         Callable[[str, Any], object] | None,
         getattr(tools, "prepare_call", None),
     )
+    # ``tools`` may be a duck-typed stand-in at runtime; keep the isinstance check.
+    registry: ToolRegistry | None = tools if isinstance(cast("object", tools), ToolRegistry) else None
     tool, params, prep_error = None, tool_call.arguments, None
     if callable(prepare_call):
         prepared = prepare_call(tool_call.name, tool_call.arguments)
@@ -146,8 +148,8 @@ async def _execute_tool_call(
             if len(prepared_tuple) == 3:
                 tool, params, prep_error = cast(tuple[Any, Any, str | None], prepared_tuple)
     if prep_error:
-        if isinstance(tools, ToolRegistry):
-            tools.emit_invalid(tool_call.name, prep_error)
+        if registry is not None:
+            registry.emit_invalid(tool_call.name, prep_error)
         payload = _with_retry_hint(prep_error)
         event = {
             "name": tool_call.name,
@@ -169,8 +171,8 @@ async def _execute_tool_call(
         # Same capability gate as AgentRunner._run_tool: a denied call never reaches
         # a hook. This module is not the production path (the runner keeps its own
         # _run_tool) but must not become a silent gate bypass if someone uses it.
-        if isinstance(tools, ToolRegistry):
-            gate = tools.gate(tool, params)
+        if registry is not None:
+            gate = registry.gate(tool, params)
         else:
             from nanobot.kernel.gate import gate_call
 
@@ -212,9 +214,9 @@ async def _execute_tool_call(
             # Typed calls (design 5b), as in AgentRunner._run_tool.
             from nanobot.kernel.gate import validate_result
 
-            if isinstance(tools, ToolRegistry):
+            if registry is not None:
                 result = validate_result(
-                    tool, result, env=tools.gate_env, principal=tools.gate_principal,
+                    tool, result, env=registry.gate_env, principal=registry.gate_principal,
                 )
             else:
                 result = validate_result(tool, result)

@@ -96,7 +96,7 @@ def check_contract(contract: dict[str, Any]) -> list[str]:
             f"{sorted(SUPPORTED_CONTRACT_VERSIONS)})"
         )
     actions = set(contract.get("actions") or [])
-    shapes = contract.get("shapes") or {}
+    shapes: dict[str, Any] = contract.get("shapes") or {}
     for action, keys in REQUIRED_SHAPES.items():
         if action not in actions:
             problems.append(f"wonhee has no '{action}' action")
@@ -316,7 +316,7 @@ class CreativeBridge:
                 except Exception as exc:
                     redelivered = None
                     logger.warning("wonhee delivery retry unavailable ({})", type(exc).__name__)
-                parts = []
+                parts: list[str] = []
                 if row:
                     parts.append("Retrying the latest saved text response")
                 if redelivered:
@@ -504,8 +504,12 @@ class CreativeBridge:
         wonhee = await self.call("health")
         self.tracker.observe_health(json_object_list(wonhee.get("active_jobs", [])))
         for job in json_object_list(wonhee.get("active_jobs", [])):
-            route = job.get("route")
-            if not job.get("stalled") or not isinstance(route, dict) or route.get("channel") != "telegram":
+            route: object = job.get("route")
+            if (
+                not job.get("stalled")
+                or not isinstance(route, dict)
+                or cast("dict[str, Any]", route).get("channel") != "telegram"
+            ):
                 continue
             minutes = max(1, round(float(job.get("idle_s") or 0) / 60))
             where = f" in {job['phase']}" if job.get("phase") else ""
@@ -520,9 +524,9 @@ class CreativeBridge:
         """Re-queue the newest failed or uncertain wonhee delivery for this chat, if any."""
         wonhee = await self.call("health")
         for delivery in json_object_list(wonhee.get("stuck_deliveries", [])):
-            target = delivery.get("route")
+            target: object = delivery.get("route")
             if delivery.get("status") in {"failed", "uncertain"} and isinstance(target, dict) \
-                    and str(target.get("chat_id")) == str(route.get("chat_id")):
+                    and str(cast("dict[str, Any]", target).get("chat_id")) == str(route.get("chat_id")):
                 await self.call("delivery_retry", delivery_id=delivery["id"])
                 return str(delivery.get("filename") or delivery["id"])
         return None
@@ -673,7 +677,8 @@ class CreativeBridge:
                 "report": safe_action_message(r.get("content") or "")[:200],
                 "at": r.get("created_at"),
             }
-            check = checks.get(r.get("id")) if isinstance(r.get("id"), int) else None
+            row_id = r.get("id")
+            check = checks.get(row_id) if isinstance(row_id, int) else None
             if check is not None:
                 facts = json.loads(check["facts"]) if check["facts"] else None
                 entry.update({

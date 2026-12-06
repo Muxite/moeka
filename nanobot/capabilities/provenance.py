@@ -32,7 +32,7 @@ import stat
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from loguru import logger
 
@@ -209,8 +209,10 @@ class TrustStore:
     ``revoked.jsonl`` record.
     """
 
-    keys: Mapping[str, tuple[bytes, ...]] = field(default_factory=dict)
-    revocations: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    keys: Mapping[str, tuple[bytes, ...]] = field(default_factory=dict[str, tuple[bytes, ...]])
+    revocations: Mapping[str, Mapping[str, Any]] = field(
+        default_factory=dict[str, Mapping[str, Any]]
+    )
 
     @property
     def revoked(self) -> frozenset[str]:
@@ -334,7 +336,9 @@ def _read_revocations(path: Path) -> dict[str, dict[str, Any]]:
         except ValueError:
             logger.warning("trust store: {} line {} is not valid JSON; skipped", path, number)
             continue
-        cert_id = record.get("cert_id") if isinstance(record, dict) else None
+        cert_id = (
+            cast("dict[str, Any]", record).get("cert_id") if isinstance(record, dict) else None
+        )
         if not isinstance(cert_id, str) or not cert_id:
             logger.warning("trust store: {} line {} has no cert_id; skipped", path, number)
             continue
@@ -380,6 +384,7 @@ def cert_schema_problems(cert: object) -> list[str]:
     """
     if not isinstance(cert, dict):
         return ["cert: must be an object"]
+    cert = cast("dict[str, Any]", cert)
     problems: list[str] = []
     missing = sorted(_CERT_KEYS - set(cert))
     extra = sorted(str(key) for key in cert if key not in _CERT_KEYS)
@@ -401,9 +406,9 @@ def cert_schema_problems(cert: object) -> list[str]:
     digest = cert.get("bundle_sha256")
     check("bundle_sha256", isinstance(digest, str) and bool(_HEX64.match(digest)),
           "must be 64 lowercase hex characters")
-    io = cert.get("io")
+    io = cast("dict[str, Any]", cert.get("io"))
     io_ok = (
-        isinstance(io, dict)
+        isinstance(io, dict)  # pyright: ignore[reportUnnecessaryIsInstance]
         and set(io) == set(_IO_KEYS)
         and all(
             isinstance(io[key], list)
@@ -413,13 +418,13 @@ def cert_schema_problems(cert: object) -> list[str]:
         )
     )
     check("io", io_ok, f"must be an object with exactly {_IO_KEYS} as lists of unique strings")
-    scores = cert.get("scores")
-    check("scores", isinstance(scores, dict) and all(_is_number(v) for v in scores.values()),
+    scores = cast("dict[str, Any]", cert.get("scores"))
+    check("scores", isinstance(scores, dict) and all(_is_number(v) for v in scores.values()),  # pyright: ignore[reportUnnecessaryIsInstance]
           "must be an object of numbers")
-    lineage = cert.get("lineage")
+    lineage = cast("dict[str, Any]", cert.get("lineage"))
     check(
         "lineage",
-        isinstance(lineage, dict)
+        isinstance(lineage, dict)  # pyright: ignore[reportUnnecessaryIsInstance]
         and set(lineage) == {"parent"}
         and (
             lineage["parent"] is None
@@ -427,10 +432,10 @@ def cert_schema_problems(cert: object) -> list[str]:
         ),
         "must be {'parent': <16 hex cert id> | null}",
     )
-    verifier = cert.get("verifier")
+    verifier = cast("dict[str, Any]", cert.get("verifier"))
     check(
         "verifier",
-        isinstance(verifier, dict)
+        isinstance(verifier, dict)  # pyright: ignore[reportUnnecessaryIsInstance]
         and set(verifier) == {"version", "suite"}
         and all(isinstance(verifier[key], str) for key in ("version", "suite")),
         "must be {'version': str, 'suite': str}",
@@ -495,7 +500,7 @@ def bundle_io(bundle_dir: Path, kind: str) -> IOSpec | None:
             metadata = parse_skill_metadata(text) or {}
         else:
             loaded = yaml.safe_load((bundle_dir / "tool.yaml").read_text(encoding="utf-8"))
-            metadata = loaded if isinstance(loaded, dict) else {}
+            metadata = cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
         return parse_io(metadata.get("io"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError, ManifestError):
         return None
@@ -549,12 +554,14 @@ def verify_bundle(bundle_dir: str | Path, trust: TrustStore) -> Verdict:
         return Verdict(False, "bad-json")
     if not isinstance(document, dict):
         return Verdict(False, "bad-json")
+    document = cast("dict[str, Any]", document)
 
     cert = document.get("cert")
     sig = document.get("sig")
     if not isinstance(sig, str) or cert_schema_problems(cert):
         return Verdict(False, "bad-schema")
     assert isinstance(cert, dict)
+    cert = cast("dict[str, Any]", cert)
     cert_id = cert_id_of(cert)
 
     keys = trust.keys_for(cert["key_id"])

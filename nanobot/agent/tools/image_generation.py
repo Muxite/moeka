@@ -146,7 +146,7 @@ class ImageGenerationTool(Tool):
     def name(self) -> str:
         return "generate_image"
 
-    description = description_from_file("generate_image")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("generate_image")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     def _provider_config(self) -> ProviderConfig | None:
         return self.provider_configs.get(self.config.provider)
@@ -229,7 +229,7 @@ class ImageGenerationTool(Tool):
         refs = params.get("reference_images")
         reqs = [
             capability_request("fs.read", ref)
-            for ref in (refs if isinstance(refs, list) else [])
+            for ref in (cast("list[Any]", refs) if isinstance(refs, list) else [])
         ]
         reqs.append(capability_request("net.fetch", "image_generation"))
         return reqs

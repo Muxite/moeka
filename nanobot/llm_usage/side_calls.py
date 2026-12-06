@@ -37,7 +37,7 @@ _RECORDER: Callable[[Any, Any], None] | None = None
 def set_side_call_recorder(recorder: Callable[[Any, Any], None] | None) -> None:
     """Route side-call rows to ``recorder(call, event)``; ``None`` restores the default."""
     global _RECORDER
-    _RECORDER = recorder
+    _RECORDER = recorder  # pyright: ignore[reportConstantRedefinition]
 
 
 def now_ms() -> int:

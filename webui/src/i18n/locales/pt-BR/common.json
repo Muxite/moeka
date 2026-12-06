@@ -44,7 +44,7 @@
       "chat": "{{title}} · Moeka"
     },
     "meta": {
-      "description": "Interface web do Moeka — converse com o seu espaço de trabalho do nanobot."
+      "description": "Interface web do Moeka — converse com o seu espaço de trabalho do Moeka."
     },
     "pairing": {
       "title": "Parear sua conta de chat",

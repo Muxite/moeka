@@ -696,7 +696,7 @@ class LLMUsageStore:
             return int(value) if as_int else float(value)
 
         refusal = event.get("refusal")
-        reason = refusal.get("code") if isinstance(refusal, dict) else None
+        reason = cast("dict[str, Any]", refusal).get("code") if isinstance(refusal, dict) else None
         label = event.get("waste_label") or event.get("label")
         call_id = event.get("call_id")
         dedupe = None

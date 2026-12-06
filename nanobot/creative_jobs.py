@@ -9,8 +9,9 @@ delivery loop never stops on a record write.
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, ParamSpec, TypeVar, cast
 
 from loguru import logger
 
@@ -42,11 +43,15 @@ def classify_delivery_error(exc: BaseException) -> tuple[FailureSide, str]:
     return FailureSide.TELEGRAM, type(exc).__name__
 
 
-def _guarded(fn):
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _guarded(fn: Callable[_P, _R]) -> Callable[_P, _R | None]:
     """A job-record failure is logged, never raised into the delivery loop."""
 
     @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R | None:
         try:
             return fn(*args, **kwargs)
         except Exception:
@@ -68,7 +73,7 @@ class WonheeJobTracker:
         job = self.store.find_by_ref(REF_JOB, str(wonhee_id))
         if job is not None or not create:
             return job
-        chat = route.get("chat_id") if isinstance(route, dict) else None
+        chat = cast("dict[str, Any]", route).get("chat_id") if isinstance(route, dict) else None
         job = self.store.open_job(
             session_key=f"telegram:{chat}" if chat else "wonhee",
             request_text=f"wonhee job {wonhee_id} (project {project_id})",
@@ -95,7 +100,7 @@ class WonheeJobTracker:
                 self._write(self.store.link_ref, job.id, "parent_job", cand.id)
                 return
 
-    def _write(self, fn, *args, **kw) -> None:
+    def _write(self, fn: Callable[..., object], *args: Any, **kw: Any) -> None:
         try:
             fn(*args, **kw)
         except Exception:
@@ -168,14 +173,14 @@ class WonheeJobTracker:
     @_guarded
     def delivery_sent(self, delivery: dict[str, Any], message_ids: list[int]) -> None:
         job = self._delivery_job(delivery)
-        if job is not None:
+        if job is not None and self.store is not None:
             self._write(self.store.transition, job.id, JobState.DONE,
                         detail=f"delivered {delivery.get('filename')} (telegram message {message_ids})")
 
     @_guarded
     def delivery_failed(self, delivery: dict[str, Any], exc: BaseException, *, uncertain: bool) -> None:
         job = self._delivery_job(delivery)
-        if job is None:
+        if job is None or self.store is None:
             return
         side, cause = classify_delivery_error(exc)
         state = JobState.OUTCOME_UNKNOWN if uncertain else JobState.FAILED

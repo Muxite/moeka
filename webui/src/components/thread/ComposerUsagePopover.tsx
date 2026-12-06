@@ -67,6 +67,7 @@ export function ComposerUsagePopover({
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [openRound, setOpenRound] = useState<string | null>(null);
   const normalizedRounds = useMemo(() => normalizeRounds(rounds), [rounds]);
   const hasContext = !!context
     && Number.isFinite(context.contextTokens)
@@ -184,7 +185,13 @@ export function ComposerUsagePopover({
   );
 
   return (
-    <Root open={open} onOpenChange={setOpen}>
+    <Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setOpenRound(null);
+      }}
+    >
       <TooltipProvider>
         {bottomSheet ? trigger : (
           <Tooltip>
@@ -200,7 +207,18 @@ export function ComposerUsagePopover({
           </Tooltip>
         )}
 
-        <UsagePanel bottomSheet={bottomSheet} onDismiss={() => setOpen(false)}>
+        <UsagePanel
+          bottomSheet={bottomSheet}
+          onDismiss={() => setOpen(false)}
+          onEscapeKeyDown={(event) => {
+            // Round-detail popovers live in their own dismissable-layer stack,
+            // so close them first and keep the sheet open for this Escape.
+            if (openRound !== null) {
+              event.preventDefault();
+              setOpenRound(null);
+            }
+          }}
+        >
           <div className="px-4 pb-4 pt-3.5">
             {contextPercentage !== null ? (
               <>
@@ -337,7 +355,16 @@ export function ComposerUsagePopover({
                             index === normalizedRounds.length - 1 && "opacity-100",
                           )}
                         >
-                          <RoundRoot>
+                          <RoundRoot
+                            {...(bottomSheet
+                              ? {
+                                  open: openRound === round.id,
+                                  onOpenChange: (next: boolean) =>
+                                    setOpenRound((current) =>
+                                      next ? round.id : current === round.id ? null : current),
+                                }
+                              : {})}
+                          >
                             <RoundTrigger asChild>
                               <RoundBar
                                 type={bottomSheet ? "button" : undefined}
@@ -423,9 +450,10 @@ export function ComposerUsagePopover({
   );
 }
 
-function UsagePanel({ bottomSheet, onDismiss, children }: {
+function UsagePanel({ bottomSheet, onDismiss, onEscapeKeyDown, children }: {
   bottomSheet: boolean;
   onDismiss: () => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -464,6 +492,7 @@ function UsagePanel({ bottomSheet, onDismiss, children }: {
         aria-describedby={undefined}
         showCloseButton={false}
         onOpenAutoFocus={focusPanel}
+        onEscapeKeyDown={onEscapeKeyDown}
         style={{ translate: `0 ${offset}px`, ...(dragging ? { transition: "none" } : {}) }}
         className={cn(
           "mx-auto max-h-[60dvh] w-full max-w-md gap-0 rounded-t-3xl border-t border-border/60 p-0 shadow-xl outline-none",

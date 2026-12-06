@@ -10,7 +10,7 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from nanobot.llm_usage.store import LLMUsageStore
@@ -224,8 +224,8 @@ def totals(
         f"GROUP BY {event_select}kind"
     )
     out: dict[tuple[Any, ...], dict[str, Any]] = {}
-    with store._lock:  # noqa: SLF001 - the store owns its connection
-        connection = store._connect()  # noqa: SLF001
+    with store._lock:  # noqa: SLF001 - the store owns its connection  # pyright: ignore[reportPrivateUsage]
+        connection = store._connect()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         connection.execute("BEGIN")
         try:
             call_rows = connection.execute(call_sql, call_params).fetchall()
@@ -263,10 +263,10 @@ def job_cost(store: LLMUsageStore, job_id: str) -> UsageTotals:
 
 def _tags(text: str | None) -> dict[str, Any]:
     try:
-        value = json.loads(text) if text else {}
+        value: object = json.loads(text) if text else {}
     except ValueError:
         return {}
-    return value if isinstance(value, dict) else {}
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
 
 def _record_from_call(row: sqlite3.Row) -> dict[str, Any]:
@@ -314,6 +314,7 @@ def _record_from_call(row: sqlite3.Row) -> dict[str, Any]:
 
 def _record_from_hit(row: sqlite3.Row) -> dict[str, Any]:
     call_id = row["call_id"] or f"hit-{row['id']}"
+    payload: dict[str, Any]
     try:
         payload = json.loads(row["payload"] or "{}")
     except ValueError:
@@ -350,8 +351,8 @@ def records(
     limit = max(0, int(limit))
     call_where, call_params = flt.clauses("started_at_ms")
     event_where, event_params = flt.clauses("ts_ms", events=True)
-    with store._lock:  # noqa: SLF001
-        connection = store._connect()  # noqa: SLF001
+    with store._lock:  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        connection = store._connect()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         calls = connection.execute(
             f"SELECT * FROM {_CALLS_VIEW} WHERE {call_where} "  # noqa: S608
             "ORDER BY started_at_ms DESC, id DESC LIMIT ?", [*call_params, limit],
@@ -380,7 +381,8 @@ def reduce_records(
     calls: dict[tuple[Any, ...], set[Any]] = {}
     out: dict[tuple[Any, ...], dict[str, Any]] = {}
     for doc in docs:
-        producer = (doc.get("producer") or {}).get("name")
+        producer_doc: dict[str, Any] = doc.get("producer") or {}
+        producer = producer_doc.get("name")
         ident = (producer, doc.get("record_id"))
         if ident in seen:
             continue
@@ -417,7 +419,7 @@ def reduce_records(
         if doc.get("waste_label"):
             add("wasted_tokens", (doc.get("tokens_in") or 0) + (doc.get("tokens_out") or 0))
             add("wasted_cost_usd", cost or 0.0)
-    result = []
+    result: list[UsageTotals] = []
     for key, values in out.items():
         values["calls"] = len(calls.get(key, ()))
         result.append(UsageTotals(group=dict(zip(group_by, key, strict=True)), **values))

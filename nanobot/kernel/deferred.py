@@ -27,7 +27,7 @@ import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -102,6 +102,7 @@ def _redact_arguments(value: Any) -> Any:
 
     def by_key(item: Any) -> Any:
         if isinstance(item, dict):
+            item = cast("dict[Any, Any]", item)
             return {
                 k: (_MASK if isinstance(k, str) and _SECRET_KEY_RE.search(k)
                     and isinstance(v, (str, int, float)) and not isinstance(v, bool)
@@ -109,7 +110,7 @@ def _redact_arguments(value: Any) -> Any:
                 for k, v in item.items()
             }
         if isinstance(item, (list, tuple)):
-            return [by_key(v) for v in item]
+            return [by_key(v) for v in cast("list[Any] | tuple[Any, ...]", item)]
         return item
 
     return redact_value(by_key(value))

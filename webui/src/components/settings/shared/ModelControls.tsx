@@ -359,6 +359,8 @@ export function ModelIdPicker({
       </PopoverTrigger>
       <PopoverContent
         align="end"
+        data-escape-owner=""
+        onEscapeKeyDown={() => setOpen(false)}
         className="w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] p-1.5"
       >
         <div className="p-1 pb-1.5">

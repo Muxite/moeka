@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Any, Iterable
+from typing import Any, Iterable, cast
 from urllib.parse import urlsplit
 
 from nanobot.capabilities.types import is_type
@@ -94,7 +94,11 @@ def _extension_type(name: str) -> str | None:
 
 
 def _attachment_field(attachment: Any, key: str) -> str | None:
-    value = attachment.get(key) if isinstance(attachment, dict) else getattr(attachment, key, None)
+    value = (
+        cast("dict[str, Any]", attachment).get(key)
+        if isinstance(attachment, dict)
+        else getattr(attachment, key, None)
+    )
     return value if isinstance(value, str) and value else None
 
 

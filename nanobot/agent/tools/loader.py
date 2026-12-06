@@ -56,11 +56,11 @@ import importlib
 import importlib.util
 import pkgutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -436,7 +436,7 @@ def _plugin_root(ep: Any) -> Path | None:
 
 
 @contextmanager
-def _no_bytecode() -> Iterator[None]:
+def _no_bytecode() -> Generator[None]:
     """Import without writing ``__pycache__`` into the hash-pinned package.
 
     Process-global flag; tool loading happens once at startup on one thread.
@@ -478,8 +478,9 @@ def _plugin_context(manifest: PluginManifest, tool_cls: type[Tool], ctx: ToolCon
 def _config_errors(exc: Exception) -> str:
     """Field locations and messages only: never the rejected input values."""
     errors = getattr(exc, "errors", None)
+    items: list[dict[str, Any]] | None
     try:
-        items = errors(include_input=False) if callable(errors) else None
+        items = cast("list[dict[str, Any]]", errors(include_input=False)) if callable(errors) else None
     except Exception:  # noqa: BLE001
         items = None
     if not items:
@@ -530,7 +531,7 @@ def apply_variant_parameters(variant: Any, tool: Tool) -> None:
         return
     if not getattr(variant, "tool_param_descriptions", {}).get(tool.name):
         return  # never touch a tool's schema without an override for it
-    schema = parameters_for(tool.name, tool.parameters or {})
+    schema = cast("dict[str, Any] | None", parameters_for(tool.name, tool.parameters or {}))
     if schema is not None:
         tool.set_parameters_override(schema)
 
@@ -677,7 +678,7 @@ class _KernelPluginTool(_LegacyErrorPrefixTool):
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         """The tool's own check, plus the bound operation's ``input_schema``."""
         errors = list(self._wrapped.validate_params(params))
-        if self._operation is not None and isinstance(params, dict):
+        if self._operation is not None and isinstance(cast("object", params), dict):
             from nanobot.agent.tools.base import Schema
 
             errors.extend(
@@ -688,7 +689,7 @@ class _KernelPluginTool(_LegacyErrorPrefixTool):
 
     def parameter_violations(self, params: dict[str, Any]) -> list[SchemaViolation]:
         violations = list(self._wrapped.parameter_violations(params))
-        if self._operation is not None and isinstance(params, dict):
+        if self._operation is not None and isinstance(cast("object", params), dict):
             from nanobot.agent.tools.base import Schema
 
             seen = {v.message for v in violations}

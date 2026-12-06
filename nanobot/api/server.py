@@ -87,7 +87,7 @@ def _app_value(
 AGENT_LOOP_KEY: web.AppKey[Any] = web.AppKey("agent_loop", object)
 MODEL_NAME_KEY: web.AppKey[str] = web.AppKey("model_name", str)
 REQUEST_TIMEOUT_KEY: web.AppKey[float] = web.AppKey("request_timeout", float)
-SESSION_LOCKS_KEY: web.AppKey[dict] = web.AppKey("session_locks", dict)
+SESSION_LOCKS_KEY: web.AppKey[dict[Any, Any]] = web.AppKey("session_locks", dict)
 
 
 async def _prepare_agent(app: Any) -> None:

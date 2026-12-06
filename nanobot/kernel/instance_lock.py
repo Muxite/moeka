@@ -24,7 +24,7 @@ import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 LOCK_FILENAME = ".instance.lock"
 HOLDER_FILENAME = ".instance.json"
@@ -94,7 +94,7 @@ def read_holder(state_dir: str | Path) -> dict[str, Any] | None:
         data = json.loads((Path(state_dir) / HOLDER_FILENAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    return cast("dict[str, Any]", data) if isinstance(data, dict) else None
 
 
 class InstanceLock:

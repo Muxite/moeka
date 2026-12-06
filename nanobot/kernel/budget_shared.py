@@ -39,13 +39,13 @@ import weakref
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
 from nanobot.kernel.budget import (
     CallEstimate,
-    _tag_slot,
+    _tag_slot,  # pyright: ignore[reportPrivateUsage]
     budget_figures,
     check_admission,
     refusal,
@@ -84,7 +84,11 @@ def _slots_from_json(text: str) -> list[tuple[str, str]]:
         data = json.loads(text or "[]")
     except ValueError:
         return []
-    return [(str(item[0]), str(item[1])) for item in data if isinstance(item, list)]
+    return [
+        (str(cast("list[Any]", item)[0]), str(cast("list[Any]", item)[1]))
+        for item in cast("list[Any]", data)
+        if isinstance(item, list)
+    ]
 
 
 def _now_ms() -> int:
@@ -158,7 +162,7 @@ class SharedCapBudget:
         lock_timeout_s: float = 10.0,
         reset_caps: bool = False,
     ) -> None:
-        if not isinstance(budget_id, str) or not budget_id:
+        if not isinstance(budget_id, str) or not budget_id:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError(f"budget_id must be a non-empty string, got {budget_id!r}")
         if lease_s <= 0:
             raise ValueError(f"lease_s must be positive, got {lease_s!r}")
@@ -370,7 +374,7 @@ class SharedCapBudget:
             "WHERE budget_id = ? AND state = 'open' AND lease_expires_ms <= ?",
             (self.budget_id, now),
         ).fetchall()
-        events = []
+        events: list[dict[str, Any]] = []
         for row in rows:
             usd, tokens = float(row["usd"]), int(row["tokens"])
             self._charge(conn, usd, tokens, _slots_from_json(row["slots"]))
@@ -764,7 +768,7 @@ def _flush_at_exit() -> None:
     seen: set[tuple[str, str]] = set()
     for budget in budgets:
         key = (str(budget.path), budget.budget_id)
-        if key in seen or not budget._pending:
+        if key in seen or not budget._pending:  # pyright: ignore[reportPrivateUsage]
             continue
         seen.add(key)
         try:

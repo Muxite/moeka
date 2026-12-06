@@ -51,8 +51,8 @@ def skill_entries(loader: SkillsLoader) -> list[CapabilityEntry]:
         metadata = loader.get_skill_metadata(name) or {}
         if item.get("source") == "inline":
             skill = loader.inline_skills.get(name)
-            payload = {
-                key: loader._inline_field(skill, key)
+            payload: dict[str, Any] = {
+                key: loader._inline_field(skill, key)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
                 for key in ("name", "description", "content", "metadata")
             }
             sha = _sha(_canonical(payload).encode("utf-8"))
@@ -65,12 +65,12 @@ def skill_entries(loader: SkillsLoader) -> list[CapabilityEntry]:
         description = metadata.get("description")
         if not isinstance(description, str) or not description:
             description = name
-        available = loader._check_requirements(
-            loader._parse_nanobot_metadata(metadata.get("metadata"))
+        available = loader._check_requirements(  # pyright: ignore[reportPrivateUsage]
+            loader._parse_nanobot_metadata(metadata.get("metadata"))  # pyright: ignore[reportPrivateUsage]
         )
         cert_id, cert_status = None, "builtin"
         if item.get("source") == "workspace":
-            provenance = loader._workspace_provenance(Path(item["path"]).parent)
+            provenance = loader._workspace_provenance(Path(item["path"]).parent)  # pyright: ignore[reportPrivateUsage]
             cert_id, cert_status = provenance.cert_id, provenance.status
         entries.append(CapabilityEntry(
             kind="skill",

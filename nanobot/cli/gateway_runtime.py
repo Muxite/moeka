@@ -822,16 +822,17 @@ def _run_gateway(
 
     job_notifier = None
     job_reviewer = None
-    if getattr(agent, "job_store", None) is not None:
+    job_store = getattr(agent, "job_store", None)
+    if job_store is not None:
         from nanobot.job_notifier import JobNotifier
 
         job_notifier = JobNotifier(
-            agent.job_store, _deliver_to_channel, fallback_target=_pick_heartbeat_target,
+            job_store, _deliver_to_channel, fallback_target=_pick_heartbeat_target,
         )
         from nanobot.job_review_service import JobReviewer
 
         job_reviewer = JobReviewer(
-            agent.job_store, _deliver_to_channel, _pick_heartbeat_target,
+            job_store, _deliver_to_channel, _pick_heartbeat_target,
             UnsolicitedDeliveryLimit(config.workspace_path / "cron" / "job-review.sqlite3"),
             config.agents.defaults.timezone,
         )
@@ -1004,8 +1005,9 @@ def _run_gateway(
                 await job_notifier.start()
             if job_reviewer is not None:
                 await job_reviewer.start()
-            if getattr(agent, "worker_manager", None) is not None:
-                await agent.worker_manager.start_service()
+            worker_manager = getattr(agent, "worker_manager", None)
+            if worker_manager is not None:
+                await worker_manager.start_service()
             if peer_service is not None:
                 await peer_service.start()
             await cron.start()

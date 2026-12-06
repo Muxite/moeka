@@ -597,7 +597,7 @@ class ExecSessionTool(Tool):
     def name(self) -> str:
         return "exec_session"
 
-    description = description_from_file("exec_session")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("exec_session")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     _capability_names = frozenset({"exec.session_input"})
 
@@ -770,7 +770,7 @@ class ListExecSessionsTool(Tool):
     def name(self) -> str:
         return "list_exec_sessions"
 
-    description = description_from_file("list_exec_sessions")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("list_exec_sessions")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     @property
     def read_only(self) -> bool:

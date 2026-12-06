@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from nanobot.kernel.trace import TraceSink
 
@@ -61,7 +61,7 @@ class Paths:
             return override
         cached = self._resolved.get(name)
         if cached is None:
-            cached = Path(override()).resolve()
+            cached = Path(cast("Callable[[], str | Path]", override)()).resolve()
             self._resolved[name] = cached
         return cached
 
@@ -125,7 +125,7 @@ class CoreEnvironment:
     credentials: CredentialResolver
     paths: Paths
     trace: TraceSink
-    exec_base_env: Mapping[str, str] = field(default_factory=dict, repr=False)
+    exec_base_env: Mapping[str, str] = field(default_factory=dict[str, str], repr=False)
     strict: bool = False
     # The consumer a model call is attributed to when no layer bound one (usage-record.v1).
     consumer: str | None = None
@@ -160,10 +160,11 @@ def resolve_credential(
     ``resolve_non_config``) must not hand back its startup copy. Resolvers without
     that method answer normally.
     """
+    value: str | None
     if env is not None:
         non_config = getattr(env.credentials, "resolve_non_config", None)
         if exclude_config and callable(non_config):
-            value = non_config(ref, scope)
+            value = cast("Callable[..., str | None]", non_config)(ref, scope)
         else:
             value = env.credentials.resolve(ref, scope)
     else:

@@ -20,7 +20,7 @@ import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from loguru import logger
 
@@ -81,14 +81,15 @@ def capabilities_settings(raw: Any) -> tuple[bool, tuple[str, ...]]:
     if raw is None:
         return False, ()
     if isinstance(raw, Mapping):
-        enforce = raw.get("enforce_certs", raw.get("enforceCerts", False))
-        dirs = raw.get("trust_dirs", raw.get("trustDirs", ())) or ()
+        mapping = cast("Mapping[str, Any]", raw)
+        enforce = mapping.get("enforce_certs", mapping.get("enforceCerts", False))
+        dirs = mapping.get("trust_dirs", mapping.get("trustDirs", ())) or ()
     else:
         enforce = getattr(raw, "enforce_certs", False)
         dirs = getattr(raw, "trust_dirs", ()) or ()
     if not isinstance(dirs, (list, tuple)):
         dirs = ()
-    return bool(enforce is True), tuple(str(item) for item in dirs)
+    return bool(enforce is True), tuple(str(item) for item in cast("Iterable[Any]", dirs))
 
 
 class CertGate:

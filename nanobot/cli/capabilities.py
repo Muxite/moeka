@@ -198,7 +198,7 @@ def _bundle_row(
 def _io_text(io: Any) -> str:
     if io is None:
         return "untyped"
-    parts = []
+    parts: list[str] = []
     if io.inputs_all:
         parts.append("in=" + ",".join(io.inputs_all))
     if io.inputs_any:

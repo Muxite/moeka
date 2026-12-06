@@ -30,7 +30,7 @@ import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.security.workspace_policy import WORKSPACE_BOUNDARY_NOTE, WorkspaceBoundaryError
 
@@ -151,10 +151,14 @@ def configured_trust_dirs(env: object | None) -> list[Path]:
         section = env.config.section("capabilities") or {}  # type: ignore[attr-defined]
     except Exception:  # noqa: BLE001 - the package trust dir is still protected
         return []
-    dirs = section.get("trust_dirs") if isinstance(section, dict) else None
+    dirs = cast("dict[str, Any]", section).get("trust_dirs") if isinstance(section, dict) else None
     if not isinstance(dirs, (list, tuple)):
         return []
-    return [Path(str(item)).expanduser() for item in dirs if str(item).strip()]
+    return [
+        Path(str(item)).expanduser()
+        for item in cast("list[Any] | tuple[Any, ...]", dirs)
+        if str(item).strip()
+    ]
 
 
 class ProtectedPathError(WorkspaceBoundaryError):

@@ -183,8 +183,8 @@ def _is_retryable(response: LLMResponse) -> bool:
         status is not None
         and response.error_should_retry is None
         and status < 500
-        and status not in LLMProvider._RETRYABLE_STATUS_CODES
-        and (response.error_kind or "").strip().lower() not in LLMProvider._TRANSIENT_ERROR_KINDS
+        and status not in LLMProvider._RETRYABLE_STATUS_CODES  # pyright: ignore[reportPrivateUsage]
+        and (response.error_kind or "").strip().lower() not in LLMProvider._TRANSIENT_ERROR_KINDS  # pyright: ignore[reportPrivateUsage]
     ):
         return False
     return LLMProvider.is_transient_response(response)
@@ -205,7 +205,7 @@ def classify(
     """
     from nanobot.providers.base import LLMProvider
 
-    common = {"call_id": call_id, "model": model, "provider": provider}
+    common: dict[str, Any] = {"call_id": call_id, "model": model, "provider": provider}
     status = response.error_status_code
     raw = response.content
 
@@ -214,19 +214,19 @@ def classify(
     if response.finish_reason != "error":
         return None
 
-    retry_after = LLMProvider._extract_retry_after_from_response(response)
+    retry_after = LLMProvider._extract_retry_after_from_response(response)  # pyright: ignore[reportPrivateUsage]
     retryable = _is_retryable(response)
     public_kind = LLMProvider.public_error_kind(response)
     kind = (response.error_kind or "").strip().lower()
     tokens = {
         token
         for token in (
-            LLMProvider._normalize_error_token(response.error_type),
-            LLMProvider._normalize_error_token(response.error_code),
+            LLMProvider._normalize_error_token(response.error_type),  # pyright: ignore[reportPrivateUsage]
+            LLMProvider._normalize_error_token(response.error_code),  # pyright: ignore[reportPrivateUsage]
         )
         if token is not None
     }
-    base = {**common, "status": status, "raw": raw}
+    base: dict[str, Any] = {**common, "status": status, "raw": raw}
 
     if public_kind == "billing":
         return QuotaError(retryable=False, **base)

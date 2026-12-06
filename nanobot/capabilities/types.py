@@ -11,7 +11,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
-from typing import Mapping
+from typing import Any, Mapping, cast
 
 import yaml
 
@@ -40,9 +40,10 @@ def load_vocabulary() -> Mapping[str, str | None]:
     Validated once: every parent exists and every chain ends at a root without a cycle.
     """
     raw = yaml.safe_load(VOCABULARY_FILE.read_text(encoding="utf-8"))
-    table = raw.get("types") if isinstance(raw, dict) else None
+    table = cast("dict[str, Any]", raw).get("types") if isinstance(raw, dict) else None
     if not isinstance(table, dict) or not table:
         raise VocabularyError(f"{VOCABULARY_FILE.name}: expected a non-empty 'types' mapping")
+    table = cast("dict[object, object]", table)
     vocab: dict[str, str | None] = {}
     for name, parent in table.items():
         if not isinstance(name, str) or not (parent is None or isinstance(parent, str)):
@@ -75,7 +76,7 @@ def ancestors(type_name: str) -> tuple[str, ...]:
     Raises :class:`UnknownTypeError` for a string outside the vocabulary.
     """
     vocab = load_vocabulary()
-    if not isinstance(type_name, str) or type_name not in vocab:
+    if not isinstance(type_name, str) or type_name not in vocab:  # pyright: ignore[reportUnnecessaryIsInstance]
         raise UnknownTypeError(type_name)
     chain: list[str] = []
     current: str | None = type_name

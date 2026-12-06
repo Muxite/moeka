@@ -75,7 +75,7 @@ class SolverRegistry:
         *,
         input_schema: dict[str, Any] | None = None,
     ) -> None:
-        if not isinstance(task_type, str) or not task_type:
+        if not isinstance(task_type, str) or not task_type:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError("task_type must be a non-empty string")
         if not callable(fn):
             raise TypeError("solver must be callable")
@@ -119,7 +119,7 @@ class SolverRegistry:
                 continue
             if result is None:
                 continue
-            if not isinstance(result, Solved):
+            if not isinstance(result, Solved):  # pyright: ignore[reportUnnecessaryIsInstance]
                 logger.warning(
                     "solver {} ({}) returned {}, not Solved; treated as no solution",
                     entry.name, task_type, type(result).__name__,

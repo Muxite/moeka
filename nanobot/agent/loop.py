@@ -116,13 +116,16 @@ from nanobot.utils.runtime import (
 
 if TYPE_CHECKING:
     from nanobot.agent.dream import DreamRunResult
+    from nanobot.agent.runner import RunnerLimits
     from nanobot.config.schema import (
         CapabilitiesConfig,
         ChannelsConfig,
         Config,
         ProviderConfig,
         ToolsConfig,
+        VecConfig,
     )
+    from nanobot.core.vec_store import VecStore
     from nanobot.cron.service import CronService
     from nanobot.kernel.env import CoreEnvironment
     from nanobot.kernel.policy import PermissionPolicy
@@ -329,7 +332,7 @@ class AgentLoop:
         tools_allow: list[str] | None = None,
         tools_deny: list[str] | None = None,
         planning: bool = False,
-        runner_limits=None,
+        runner_limits: RunnerLimits | None = None,
         tools_config: ToolsConfig | None = None,
         image_generation_provider_config: ProviderConfig | None = None,
         image_generation_provider_configs: dict[str, ProviderConfig] | None = None,
@@ -345,8 +348,8 @@ class AgentLoop:
         preset_snapshot_loader: preset_helpers.PresetSnapshotLoader | None = None,
         turn_delivery_factory: TurnDeliveryFactory | None = None,
         runtime_model_publisher: Callable[[str, str | None], None] | None = None,
-        vec_config=None,
-        vec_store=None,
+        vec_config: VecConfig | None = None,
+        vec_store: VecStore | None = None,
         restart_mode: str = "auto",
         local_trigger_store: LocalTriggerStore | None = None,
         host_tools: bool = False,
@@ -356,7 +359,7 @@ class AgentLoop:
         # here makes MoekaCore.from_* raise TypeError at runtime while the merge
         # stays clean and ruff stays green. Keep with context.py and skills.py.
         bootstrap_overrides: dict[str, str] | None = None,
-        inline_skills: list | None = None,
+        inline_skills: list[Any] | None = None,
         recovery_admission: RecoveryAdmission | None = None,
         env: CoreEnvironment | None = None,
         max_concurrent_requests: int | None = None,
@@ -745,6 +748,7 @@ class AgentLoop:
             provider_snapshot_loader,
             env,
         )
+        loop_kwargs: dict[str, Any] = {"capabilities_config": getattr(config, "capabilities", None)} | extra
         return cls(
             bus=bus,
             provider=provider,
@@ -787,7 +791,7 @@ class AgentLoop:
             tool_registry=tool_registry,
             env=env,
             policy=policy,
-            **({"capabilities_config": getattr(config, "capabilities", None)} | extra),
+            **loop_kwargs,
         )
 
     def _sync_subagent_runtime_limits(self) -> None:
@@ -2039,7 +2043,7 @@ class AgentLoop:
         self._background_tasks.add(task)
         log_done = log_task_exceptions(name="agent-background")
 
-        def _on_done(t: asyncio.Task) -> None:
+        def _on_done(t: asyncio.Task[Any]) -> None:
             self._background_tasks.discard(t)
             log_done(t)
 
@@ -2475,8 +2479,11 @@ class AgentLoop:
         src = source_root()
         if src is not None:
             protected.append(src)
+        job_store = self.job_store
+        if job_store is None:
+            raise RuntimeError("job store unavailable")
         return WorkerManager(
-            self.job_store, self.job_store.path.parent, workers_cfg,
+            job_store, job_store.path.parent, workers_cfg,
             allowed_roots=lambda: roots, protected_roots=lambda: protected,
         )
 
@@ -2487,7 +2494,8 @@ class AgentLoop:
         from nanobot.kernel.job_report import format_ack
 
         meta: dict[str, Any] = {}
-        if (thread := (turn.metadata or {}).get("message_thread_id")) is not None:
+        turn_meta: dict[str, Any] = turn.metadata or {}
+        if (thread := turn_meta.get("message_thread_id")) is not None:
             meta["message_thread_id"] = thread
         await self.bus.publish_outbound(
             OutboundMessage(

@@ -39,7 +39,7 @@ import threading
 from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from loguru import logger
 
@@ -83,7 +83,7 @@ class SentenceTransformerEmbedder:
     def available(self) -> bool:
         """``sentence-transformers`` is importable (the model itself loads lazily)."""
         try:
-            import sentence_transformers  # noqa: F401
+            import sentence_transformers  # noqa: F401  # pyright: ignore[reportUnusedImport]
         except ImportError:
             return False
         return True
@@ -191,7 +191,7 @@ class VecStore:
         # An injected embedder names the model the stored vectors come from.
         self._embedder = embedder
         self._model_name = embedder.model_name if embedder is not None else model_name
-        self._model = None  # lazy-loaded (only without an injected embedder)
+        self._model: Any = None  # lazy-loaded (only without an injected embedder)
         self._conn: sqlite3.Connection | None = None
         self._vec_loaded = False  # sqlite-vec extension active on the connection
         self._fts_available = False
@@ -545,12 +545,12 @@ class VecStore:
         for doc_id, source, text, score in rows:
             tags_json, coll, created = meta.get(doc_id, (None, "default", None))
             try:
-                tag_list = json.loads(tags_json) if tags_json else []
+                tag_list: object = json.loads(tags_json) if tags_json else []
             except ValueError:
                 tag_list = []
             out.append({
                 "source": source, "text": text, "score": score,
-                "tags": [str(t) for t in tag_list] if isinstance(tag_list, list) else [],
+                "tags": [str(t) for t in cast("list[object]", tag_list)] if isinstance(tag_list, list) else [],
                 "collection": coll, "created_at": created,
             })
         return out
@@ -618,10 +618,10 @@ class VecStore:
 
     def _doc_filter_sql(
         self, collection: str | None, tags: list[str] | None, since: str | None,
-    ) -> tuple[str, list]:
+    ) -> tuple[str, list[Any]]:
         """WHERE-clause fragments (ANDed) + params for document metadata filters."""
         sql = ""
-        params: list = []
+        params: list[Any] = []
         if collection is not None:
             sql += " AND d.collection = ?"
             params.append(collection)
@@ -739,10 +739,10 @@ class VecStore:
         ]
 
     @staticmethod
-    def _scope_sql(collection: str | None, source: str | None) -> tuple[str, list]:
+    def _scope_sql(collection: str | None, source: str | None) -> tuple[str, list[Any]]:
         """``WHERE`` clause + params selecting documents by collection and source."""
         clauses: list[str] = []
-        params: list = []
+        params: list[Any] = []
         if collection is not None:
             clauses.append("collection = ?")
             params.append(collection)
@@ -846,7 +846,7 @@ class VecStore:
         except Exception:
             logger.exception("VecStore: set_meta failed")
 
-    def recent_retrievals(self, limit: int = 20) -> list[dict]:
+    def recent_retrievals(self, limit: int = 20) -> list[dict[str, Any]]:
         """Most recent retrieval-log rows (empty unless ``log_retrievals``)."""
         if not (self._available or self._fts_available):
             return []
@@ -903,14 +903,16 @@ class VecStore:
         vec_importable = True
         embed_importable = True
         try:
-            import sqlite_vec  # noqa: F401
+            import sqlite_vec  # noqa: F401  # pyright: ignore[reportUnusedImport, reportMissingTypeStubs]
         except ImportError:
             vec_importable = False
         if self._embedder is not None:
             embed_importable = bool(getattr(self._embedder, "available", True))
         else:
             try:
-                from sentence_transformers import SentenceTransformer  # noqa: F401
+                from sentence_transformers import (
+                    SentenceTransformer,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+                )
             except ImportError:
                 embed_importable = False
         if not (vec_importable and embed_importable):
@@ -946,7 +948,7 @@ class VecStore:
                 conn.execute("PRAGMA busy_timeout=10000")
                 conn.execute("PRAGMA query_only=ON")
             try:
-                import sqlite_vec
+                import sqlite_vec  # pyright: ignore[reportMissingTypeStubs]
 
                 conn.enable_load_extension(True)
                 try:
@@ -974,7 +976,7 @@ class VecStore:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("PRAGMA busy_timeout=10000")
             try:
-                import sqlite_vec
+                import sqlite_vec  # pyright: ignore[reportMissingTypeStubs]
 
                 # sqlite_vec.load() calls conn.load_extension() directly, which
                 # raises OperationalError("not authorized") unless extension

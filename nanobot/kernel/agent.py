@@ -83,11 +83,11 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 from loguru import logger
 
-from nanobot.agent.hook import AgentHookContext, AgentRunHookContext, SDKCaptureHook
+from nanobot.agent.hook import AgentHook, AgentHookContext, AgentRunHookContext, SDKCaptureHook
 from nanobot.core.function_tool import ACTION_EXECUTOR
 from nanobot.kernel.frozen import FrozenMap, freeze, thaw
 from nanobot.kernel.ledger import Attribution, bind_attribution
@@ -102,7 +102,7 @@ from nanobot.kernel.sampling import Sampling
 from nanobot.kernel.strict import fully_denied
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Iterator
     from pathlib import Path
     from types import TracebackType
 
@@ -245,8 +245,9 @@ def _inline_skill(skill: Any) -> FrozenMap:
     from nanobot.config.schema import InlineSkillConfig
 
     if not isinstance(skill, InlineSkillConfig):
-        skill = InlineSkillConfig.model_validate(dict(skill) if isinstance(skill, Mapping)
-                                                 else skill)
+        skill = InlineSkillConfig.model_validate(
+            dict(cast("Mapping[str, Any]", skill)) if isinstance(skill, Mapping) else skill
+        )
     return FrozenMap(skill.model_dump())
 
 
@@ -300,33 +301,33 @@ class AgentSpec:
     on_unsupported: Literal["drop", "raise"] = "drop"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not self.name:
+        if not isinstance(self.name, str) or not self.name:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError("AgentSpec.name must be a non-empty string")
-        if not isinstance(self.on_unsupported, str) or self.on_unsupported not in (
+        if not isinstance(self.on_unsupported, str) or self.on_unsupported not in (  # pyright: ignore[reportUnnecessaryIsInstance]
             "drop", "raise",
         ):
             raise ValueError(
                 f"AgentSpec.on_unsupported must be 'drop' or 'raise', got "
                 f"{self.on_unsupported!r}"
             )
-        if self.system_prompt is not None and not isinstance(self.system_prompt, str):
+        if self.system_prompt is not None and not isinstance(self.system_prompt, str):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError("AgentSpec.system_prompt must be a str or None")
-        if self.model is not None and (not isinstance(self.model, str) or not self.model):
+        if self.model is not None and (not isinstance(self.model, str) or not self.model):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError("AgentSpec.model must be a non-empty str or None")
         if self.memory_key is not None and (
-            not isinstance(self.memory_key, str) or not self.memory_key
+            not isinstance(self.memory_key, str) or not self.memory_key  # pyright: ignore[reportUnnecessaryIsInstance]
         ):
             raise ValueError("AgentSpec.memory_key must be a non-empty str or None")
-        if self.sampling is not None and not isinstance(self.sampling, Sampling):
+        if self.sampling is not None and not isinstance(self.sampling, Sampling):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"AgentSpec.sampling must be a Sampling, got {self.sampling!r}")
-        if not isinstance(self.limits, RunLimits):
+        if not isinstance(self.limits, RunLimits):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"AgentSpec.limits must be a RunLimits, got {self.limits!r}")
-        if not isinstance(self.bootstrap, Mapping):
+        if not isinstance(self.bootstrap, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError("AgentSpec.bootstrap must be a mapping of str -> str")
         for key, text in self.bootstrap.items():
-            if not isinstance(key, str) or not isinstance(text, str):
+            if not isinstance(key, str) or not isinstance(text, str):  # pyright: ignore[reportUnnecessaryIsInstance]
                 raise TypeError(f"AgentSpec.bootstrap maps str -> str, got {key!r}: {text!r}")
-        if not isinstance(self.mcp_servers, Mapping):
+        if not isinstance(self.mcp_servers, Mapping):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError("AgentSpec.mcp_servers must be a mapping")
         if self.policy is not None and not callable(getattr(self.policy, "decide", None)):
             raise TypeError("AgentSpec.policy must implement decide(principal, request, ctx)")
@@ -341,7 +342,7 @@ class AgentSpec:
              _str_tuple(self.skills_include, "skills_include", optional=True))
         set_(self, "skills_exclude", _str_tuple(self.skills_exclude, "skills_exclude"))
         set_(self, "doc_scopes", _str_tuple(self.doc_scopes, "doc_scopes"))
-        if isinstance(self.actions, (str, bytes)) or not isinstance(self.actions, Sequence):
+        if isinstance(self.actions, (str, bytes)) or not isinstance(self.actions, Sequence):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError("AgentSpec.actions must be a sequence of tools or callables")
         for action in self.actions:
             if not callable(action) and not _is_tool(action):
@@ -371,7 +372,7 @@ class AgentSpec:
         from nanobot.config.profile import read_system_prompt_file
         from nanobot.config.schema import AgentProfileConfig
 
-        if not isinstance(profile, AgentProfileConfig):
+        if not isinstance(profile, AgentProfileConfig):  # pyright: ignore[reportUnnecessaryIsInstance]
             profile = AgentProfileConfig.model_validate(profile)
         unmapped = [
             key for key, set_ in (("planning", profile.planning),
@@ -388,9 +389,11 @@ class AgentSpec:
             name=name,
             system_prompt=prompt or None,
             model=profile.model_preset or None,
-            tools_allow=profile.tools_allow,
+            tools_allow=tuple(profile.tools_allow) if profile.tools_allow is not None else None,
             tools_deny=tuple(profile.tools_deny),
-            skills_include=profile.skills_include,
+            skills_include=(
+                tuple(profile.skills_include) if profile.skills_include is not None else None
+            ),
             skills_exclude=tuple(profile.skills_exclude),
             inline_skills=tuple(profile.skills_inline),
             memory=profile.memory_enabled,
@@ -548,7 +551,7 @@ def _surface(tool: Any) -> frozenset[str] | None:
     """``tool.capability_surface()`` (``None`` = unknown, also when it raises)."""
     surface_fn = getattr(tool, "capability_surface", None)
     try:
-        return surface_fn() if callable(surface_fn) else None
+        return cast("frozenset[str]", surface_fn()) if callable(surface_fn) else None
     except Exception:  # noqa: BLE001 - a broken declaration is an unknown surface
         return None
 
@@ -636,7 +639,7 @@ class AgentStream:
             return await gen.__anext__()
 
         try:
-            return await self._agent._on_loop(_next())
+            return await self._agent._on_loop(_next())  # pyright: ignore[reportPrivateUsage]
         except BaseException:
             self._finished = True
             raise
@@ -650,14 +653,14 @@ class AgentStream:
     async def aclose(self) -> None:
         """Stop the stream early (cancels the run). Idempotent."""
         self._finished = True
-        if self._agent._kernel.closed:
+        if self._agent._kernel.closed:  # pyright: ignore[reportPrivateUsage]
             return  # the kernel close already cancelled the run
         gen = self._gen
 
         async def _close() -> None:
             await gen.aclose()  # type: ignore[attr-defined]
 
-        await self._agent._on_loop(_close())
+        await self._agent._on_loop(_close())  # pyright: ignore[reportPrivateUsage]
 
     async def __aenter__(self) -> AgentStream:
         return self
@@ -680,7 +683,7 @@ class SyncAgentStream:
 
     def __init__(self, stream: AgentStream) -> None:
         self._stream = stream
-        self._iter: Iterator[StreamEvent] = stream._agent._kernel._bridge.iterate(stream._gen)
+        self._iter: Iterator[StreamEvent] = stream._agent._kernel._bridge.iterate(stream._gen)  # pyright: ignore[reportPrivateUsage]
 
     def __iter__(self) -> SyncAgentStream:
         return self
@@ -692,7 +695,7 @@ class SyncAgentStream:
         """Drain the remaining events and return the run's :class:`RunResult`."""
         for _ in self._iter:
             pass
-        return self._stream._out.final()
+        return self._stream._out.final()  # pyright: ignore[reportPrivateUsage]
 
     def close(self) -> None:
         """Stop the stream early (cancels the run). Idempotent."""
@@ -816,7 +819,7 @@ class Agent:
 
         kernel, spec = self._kernel, self._spec
         env = kernel.env
-        route = kernel.llm._route(spec.model)
+        route = kernel.llm._route(spec.model)  # pyright: ignore[reportPrivateUsage]
         profile = AgentProfileConfig(
             system_prompt=spec.system_prompt,
             tools_allow=list(spec.tools_allow) if spec.tools_allow is not None else None,
@@ -842,7 +845,7 @@ class Agent:
         extra: dict[str, Any] = {
             "provider": route.provider,
             "model": route.model,
-            "session_manager": kernel._session_manager(),
+            "session_manager": kernel._session_manager(),  # pyright: ignore[reportPrivateUsage]
             # Per-agent memory files under state_dir (never shared, never in work_dir);
             # only a memory=True agent's prompt reads them back.
             "memory_dir": agent_memory_dir(env.paths.state_dir, spec.effective_memory_key),
@@ -866,9 +869,9 @@ class Agent:
             # Pinned once per agent (a retried build reuses the pin).
             if self._memory is None:
                 store = kernel.memory(f"agent:{spec.effective_memory_key}")
-                store._pin()
+                store._pin()  # pyright: ignore[reportPrivateUsage]
                 self._memory = store
-            extra["vec_store"] = self._memory._pin_store()
+            extra["vec_store"] = self._memory._pin_store()  # pyright: ignore[reportPrivateUsage]
             extra["vec_config"] = cfg.agents.defaults.vec
         # Runtime preset switches (/model, the my tool, the Dream model override)
         # resolve through the kernel pool too, so they stay metered and ledgered.
@@ -986,7 +989,7 @@ class Agent:
             self._register_action(self._ensure_loop(), tool, replace=replace)
             return tool.name
 
-        if threading.current_thread() is self._kernel._bridge._thread:
+        if threading.current_thread() is self._kernel._bridge._thread:  # pyright: ignore[reportPrivateUsage]
             return add()
 
         async def add_on_loop() -> str:
@@ -1032,7 +1035,7 @@ class Agent:
 
         def load(name: str) -> ProviderSnapshot:
             alias = kernel.env.default_model if name == "default" else name
-            route = kernel.llm._route(alias)
+            route = kernel.llm._route(alias)  # pyright: ignore[reportPrivateUsage]
             if route.alias is None:
                 raise KeyError(f"model preset {name!r} is not a model of this kernel")
             preset = cfg.model_presets.get(name) or cfg.resolve_default_preset()
@@ -1052,20 +1055,20 @@ class Agent:
 
     async def _on_loop(self, coro: Any) -> Any:
         """Await *coro* on the kernel loop thread (directly when already on it)."""
-        bridge = self._kernel._bridge
-        if threading.current_thread() is bridge._thread:
+        bridge = self._kernel._bridge  # pyright: ignore[reportPrivateUsage]
+        if threading.current_thread() is bridge._thread:  # pyright: ignore[reportPrivateUsage]
             return await coro
         return await asyncio.wrap_future(bridge.submit(coro))
 
     def _sync(self, coro: Any) -> Any:
-        return self._kernel._bridge.run(coro)
+        return self._kernel._bridge.run(coro)  # pyright: ignore[reportPrivateUsage]
 
     # -- introspection ---------------------------------------------------------------
 
     async def _tools(self) -> list[ToolInfo]:
         loop = self._ensure_loop()
         await self._ensure_mcp()
-        infos = []
+        infos: list[ToolInfo] = []
         for schema in loop.tools.get_definitions():
             fn = schema.get("function", {})
             tool = loop.tools.get(fn.get("name", ""))
@@ -1245,7 +1248,7 @@ class Agent:
             out.error = exc
             raise
         finally:
-            await events.aclose()
+            await cast("AsyncGenerator[StreamEvent, None]", events).aclose()
             if not run.done:
                 await run.aclose()
 
@@ -1255,8 +1258,8 @@ class Agent:
 
         if session is None or isinstance(session, str):
             return session
-        if isinstance(session, Session):
-            if session._kernel is not self._kernel:
+        if isinstance(session, Session):  # pyright: ignore[reportUnnecessaryIsInstance]
+            if session._kernel is not self._kernel:  # pyright: ignore[reportPrivateUsage]
                 raise ValueError(f"{session!r} belongs to another kernel")
             return session.key
         raise TypeError(f"session must be a Session, str or None, got {type(session).__name__}")
@@ -1266,7 +1269,7 @@ class Agent:
 
         route = self._route
         explicit = sampling if sampling is not None else self._spec.sampling
-        defaults = self._kernel.llm._default_sampling(route)
+        defaults = self._kernel.llm._default_sampling(route)  # pyright: ignore[reportPrivateUsage]
         if (explicit is None or not explicit.set_fields()) and defaults is None:
             return None
         return RequestExtras(
@@ -1342,7 +1345,7 @@ class Agent:
                 return "budget"
             return None
 
-        hooks = [capture, TraceHook(
+        hooks: list[AgentHook] = [capture, TraceHook(
             self._kernel.trace, session_key=session_key, model=route.model,
             stop_reason=trace_stop,
         )]
@@ -1359,14 +1362,14 @@ class Agent:
                 turn_request_extras(self._request_extras(sampling)),
             ):
                 token = _ACTIVE_RUN.set(cost)
-                pool_token = ACTION_EXECUTOR.set(self._kernel._action_executor())
+                pool_token = ACTION_EXECUTOR.set(self._kernel._action_executor())  # pyright: ignore[reportPrivateUsage]
                 try:
                     try:
                         async with timeout:
                             await self._ensure_mcp()
                             # Serialise same-key runs across the kernel's agents: they
                             # share one SessionManager (and its cached Session objects).
-                            async with self._kernel._session_lock(session_key):
+                            async with self._kernel._session_lock(session_key):  # pyright: ignore[reportPrivateUsage]
                                 response = await loop.process_direct(
                                     message,
                                     session_key=session_key,
@@ -1446,7 +1449,7 @@ class Agent:
             # The store is the kernel's (it closes it); only the pin is the agent's.
             memory, self._memory = self._memory, None
             if memory is not None:
-                memory._unpin()
+                memory._unpin()  # pyright: ignore[reportPrivateUsage]
 
     async def aclose(self) -> None:
         """Cancel in-flight runs (they return ``stop_reason="cancelled"``) and close

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.agent.tools.base import Tool, ToolResult, capability_request, tool_parameters
 from nanobot.agent.tools.filesystem import ReadFileTool
@@ -97,7 +97,11 @@ class ViewMediaTool(Tool):
 
     @classmethod
     def create(cls, ctx: ToolContext) -> Tool:
-        return cls(ctx.config.view_media, ReadFileTool.create(ctx), ctx.provider_snapshot_loader)
+        return cls(
+            ctx.config.view_media,
+            cast("ReadFileTool", ReadFileTool.create(ctx)),
+            ctx.provider_snapshot_loader,
+        )
 
     @property
     def name(self) -> str:
@@ -130,7 +134,7 @@ class ViewMediaTool(Tool):
         if not path or not question:
             return ToolResult.error("Error: path and question are required")
         try:
-            resolved = self._reader._resolve(path)
+            resolved = self._reader._resolve(path)  # pyright: ignore[reportPrivateUsage]
         except (PermissionError, ValueError, OSError) as exc:
             return ToolResult.error(f"Error: {exc}")
         if not resolved.is_file():

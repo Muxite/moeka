@@ -85,7 +85,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from nanobot.kernel.artifacts import ArtifactResult, ArtifactStore
 from nanobot.kernel.facts import FactStore
@@ -189,9 +189,9 @@ def _normalise(value: Any) -> Any:
     if isinstance(value, str):
         return " ".join(value.split()).casefold()
     if isinstance(value, (list, tuple)):
-        return [_normalise(v) for v in value]
+        return [_normalise(v) for v in cast("list[Any] | tuple[Any, ...]", value)]
     if isinstance(value, dict):
-        return {k: _normalise(v) for k, v in value.items()}
+        return {k: _normalise(v) for k, v in cast("dict[Any, Any]", value).items()}
     return value
 
 
@@ -227,7 +227,7 @@ def resolve_divergence(
     divergence: Divergence, *, classify: ClassifierFn = default_classifier,
 ) -> Question | CommitReady:
     """Decide one divergence: commit silently (minor) or ask one question (semantic)."""
-    if not isinstance(divergence, Divergence):
+    if not isinstance(cast("object", divergence), Divergence):
         raise TypeError(
             f"resolve_divergence takes one Divergence, got {type(divergence).__name__}; "
             "call it once per ambiguity"
@@ -235,7 +235,7 @@ def resolve_divergence(
     if not divergence.has_known:
         return _question(divergence)
     label = classify(divergence)
-    if not isinstance(label, str) or label not in _LABELS:
+    if not isinstance(cast("object", label), str) or label not in _LABELS:
         raise ValueError(f"classifier returned {label!r}; expected 'minor' or 'semantic'")
     if label == "semantic":
         return _question(divergence)
@@ -254,7 +254,7 @@ def record_answer(
     turn_ref: str,
 ) -> ArtifactResult:
     """Record ``answer`` as a ``user`` fact, then commit it to the question's leaf."""
-    if not isinstance(question, Question):
+    if not isinstance(cast("object", question), Question):
         raise TypeError(f"record_answer takes a Question, got {type(question).__name__}")
     trace_id = fact_store.record("user", turn_ref, answer)
     return artifact_store.propose(

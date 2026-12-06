@@ -579,7 +579,7 @@ def attach_ledger(
         logger.exception("failed to attach the cost ledger to {}", provider.provider_name)
 
 
-def _attach_ledger(
+def _attach_ledger(  # pyright: ignore[reportUnusedFunction]
     provider: LLMProvider,
     config: Config,
     resolved: ModelPresetConfig,

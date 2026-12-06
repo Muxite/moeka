@@ -21,11 +21,14 @@ from typing import Any, cast
 
 from nanobot.config.paths import get_webui_dir
 from nanobot.session.history_visibility import is_hidden_history_message
-from nanobot.session.manager import SessionManager, _message_preview_text
+from nanobot.session.manager import (
+    SessionManager,
+    _message_preview_text,  # pyright: ignore[reportPrivateUsage]
+)
 from nanobot.session.sqlite_store import (
-    _WORKSPACE_SCOPE_PRESENT_FIELD,
-    _WORKSPACE_SCOPE_VALUE_FIELD,
-    _indexed_workspace_scope_fields,
+    _WORKSPACE_SCOPE_PRESENT_FIELD,  # pyright: ignore[reportPrivateUsage]
+    _WORKSPACE_SCOPE_VALUE_FIELD,  # pyright: ignore[reportPrivateUsage]
+    _indexed_workspace_scope_fields,  # pyright: ignore[reportPrivateUsage]
 )
 from nanobot.webui.session_identity import (
     WEBUI_SESSION_STORAGE_PREFIX,
@@ -112,7 +115,7 @@ def _public_row(session_manager: SessionManager, row: dict[str, Any]) -> dict[st
 _EMPTY_ACTIVITY: dict[str, int] = {"webui_activity_mtime_ns": 0, "webui_activity_size": 0}
 
 
-def _webui_activity_paths(session_key: str) -> list[Path]:
+def _webui_activity_paths(session_key: str) -> list[Path]:  # pyright: ignore[reportUnusedFunction]
     stem = SessionManager.safe_key(session_key)
     webui_dir = get_webui_dir()
     return _webui_activity_paths_in(stem, webui_dir)
@@ -198,7 +201,7 @@ def _last_visible_message_at(session_manager: SessionManager, key: str) -> str |
     try:
         from nanobot.session.sqlite_store import get_store
 
-        conn = get_store(session_manager)._conn()  # noqa: SLF001
+        conn = get_store(session_manager)._conn()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         rows = conn.execute(
             "SELECT data FROM messages WHERE session_key = ? ORDER BY seq DESC LIMIT 200",
             (key,),

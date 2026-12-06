@@ -97,7 +97,7 @@ class span:  # noqa: N801 - used like a function: ``with span("stage", k=v):``
     __slots__ = ("name", "_own_tags", "trace_id", "path", "tags", "_tokens")
 
     def __init__(self, name: str, /, **tags: Any) -> None:
-        if not isinstance(name, str) or not name:
+        if not isinstance(name, str) or not name:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError(f"span name must be a non-empty string, got {name!r}")
         self.name = name
         self._own_tags = tags

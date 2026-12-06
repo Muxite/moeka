@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import fnmatch
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 POLICY_MARKER = "blocked by permission policy"
 OFFLINE_MARKER = "blocked in offline mode"
@@ -344,7 +344,7 @@ class IntersectionPolicy:
             attenuate = getattr(member, "attenuate", None)
             if callable(attenuate):
                 try:
-                    children.append(attenuate(requested))
+                    children.append(cast("PermissionPolicy", attenuate(requested)))
                 except Exception:  # noqa: BLE001 - the member itself stays as the floor
                     pass
             children.append(member)

@@ -59,7 +59,7 @@ def measured_text(check: dict[str, Any]) -> str:
     facts = check.get("facts")
     if not facts:
         return f"{check.get('mb', '?')} MB"
-    parts = []
+    parts: list[str] = []
     if facts.get("width") and facts.get("height"):
         parts.append(f"{facts['width']}x{facts['height']}")
     if facts.get("duration_s"):

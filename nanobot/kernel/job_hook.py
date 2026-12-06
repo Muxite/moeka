@@ -87,7 +87,7 @@ class JobHook(AgentHook):
         self._settled = False
         self._ack = ack
         self._ack_after_s = ack_after_s
-        self._ack_task: asyncio.Task | None = None
+        self._ack_task: asyncio.Task[None] | None = None
         self._usage_token: Token[str | None] | None = None
 
     @property
@@ -111,9 +111,12 @@ class JobHook(AgentHook):
         if task is not None and not task.done():
             task.cancel()
 
-    def _set(self, state: JobState, **kw) -> None:
+    def _set(
+        self, state: JobState, *, side: FailureSide | None = None,
+        cause: str | None = None, detail: str = "",
+    ) -> None:
         try:
-            self._store.transition(self._job_id, state, **kw)
+            self._store.transition(self._job_id, state, side=side, cause=cause, detail=detail)
         except Exception:
             logger.exception("job record update failed for {}", self._job_id)
 

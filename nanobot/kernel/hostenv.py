@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.kernel.env import (
     CoreEnvironment,
@@ -94,7 +94,9 @@ class ModelSpec:
         from dataclasses import fields as dc_fields
 
         value = self.unsupported_sampling
-        if isinstance(value, str) or not isinstance(value, (tuple, list, frozenset, set)):
+        if isinstance(value, str) or not isinstance(  # pyright: ignore[reportUnnecessaryIsInstance]
+            value, (tuple, list, frozenset, set)
+        ):
             raise ValueError(
                 "ModelSpec.unsupported_sampling must be a tuple of Sampling field names, "
                 f"got {value!r}"
@@ -102,7 +104,7 @@ class ModelSpec:
         names = tuple(sorted(value)) if isinstance(value, (set, frozenset)) else tuple(value)
         known = {f.name for f in dc_fields(Sampling)}
         for name in names:
-            if not isinstance(name, str) or name not in known:
+            if not isinstance(name, str) or name not in known:  # pyright: ignore[reportUnnecessaryIsInstance]
                 raise ValueError(
                     f"ModelSpec.unsupported_sampling: {name!r} is not a Sampling field "
                     f"(one of {sorted(known)})"
@@ -153,7 +155,7 @@ class _InMemoryConfigSource:
         if name not in type(self._config).model_fields:
             return {}
         value = self._config.model_dump(by_alias=False, include={name}).get(name)
-        return value if isinstance(value, dict) else {}
+        return cast("dict[str, Any]", value) if isinstance(value, dict) else {}
 
     def __repr__(self) -> str:
         return "InMemoryConfigSource()"
@@ -171,7 +173,10 @@ def _validate_config(data: Mapping[str, Any]) -> Config:
     """
     from pydantic import TypeAdapter
 
-    from nanobot.config.schema import Config, _resolve_tool_config_refs
+    from nanobot.config.schema import (
+        Config,
+        _resolve_tool_config_refs,  # pyright: ignore[reportPrivateUsage]
+    )
 
     try:
         _resolve_tool_config_refs()
@@ -194,7 +199,7 @@ def _validate_config(data: Mapping[str, Any]) -> Config:
         annotation = Config.model_fields[name].annotation
         values[name] = TypeAdapter(annotation).validate_python(value)
     config = Config.model_construct(**values)
-    config._validate_model_preset()
+    config._validate_model_preset()  # pyright: ignore[reportCallIssue, reportPrivateUsage]
     return config
 
 
@@ -413,7 +418,7 @@ class Environment:
         if isinstance(config, Config):
             cfg = config.model_copy(deep=True)
         else:
-            from nanobot.config.loader import _migrate_config
+            from nanobot.config.loader import _migrate_config  # pyright: ignore[reportPrivateUsage]
 
             # Deep: the migration rewrites nested sections in place.
             cfg = _validate_config(_migrate_config(copy.deepcopy(dict(config))))

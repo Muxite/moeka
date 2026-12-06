@@ -27,9 +27,9 @@ EXIT_MISSING_HOST_TOOLS = 2
 def expected_host_tools(config: Any, *, with_cron: bool = True) -> list[str]:
     """The host tools *config* expects a host loop to register (``cron`` only *with_cron*)."""
     defaults = config.agents.defaults
-    deny = set(defaults.tools_deny or ())
-    allow = set(defaults.tools_allow) if defaults.tools_allow is not None else None
-    expected = []
+    deny: set[str] = set(defaults.tools_deny or ())
+    allow: set[str] | None = set(defaults.tools_allow) if defaults.tools_allow is not None else None
+    expected: list[str] = []
     for name in HOST_TOOLS:
         if name in deny or (allow is not None and name not in allow):
             continue

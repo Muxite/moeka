@@ -15,6 +15,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, cast
 
 VIDEO_EXTS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".gif", ".mpg", ".mpeg"})
 IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
@@ -100,14 +101,15 @@ async def probe(path: Path) -> MediaFacts | None:
     if rc != 0:
         return None
     try:
-        data = json.loads(out.decode("utf-8", "replace"))
+        data = cast("dict[str, Any]", json.loads(out.decode("utf-8", "replace")))
     except ValueError:
         return None
-    streams = data.get("streams") or []
+    streams = cast("list[dict[str, Any]]", data.get("streams") or [])
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
-    fmt = data.get("format") or {}
+    fmt = cast("dict[str, Any]", data.get("format") or {})
     try:
-        duration = float(fmt.get("duration")) if fmt.get("duration") else None
+        raw_duration = fmt.get("duration")
+        duration = float(raw_duration) if raw_duration else None
     except (TypeError, ValueError):
         duration = None
     return MediaFacts(

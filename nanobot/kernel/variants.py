@@ -50,7 +50,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from nanobot.kernel.frozen import FrozenMap, thaw
 
@@ -84,7 +84,7 @@ def _param_map(value: Any) -> FrozenMap:
     field_name = "tool_param_descriptions"
     if not isinstance(value, Mapping):
         raise TypeError(f"Variant.{field_name} must be a mapping, got {type(value).__name__}")
-    for tool, paths in value.items():
+    for tool, paths in cast("Mapping[Any, Any]", value).items():
         if not isinstance(tool, str) or not tool:
             raise TypeError(f"Variant.{field_name} keys must be non-empty str, got {tool!r}")
         if not isinstance(paths, Mapping):
@@ -92,7 +92,7 @@ def _param_map(value: Any) -> FrozenMap:
                 f"Variant.{field_name}[{tool!r}] must be a mapping of parameter path -> "
                 f"description, got {type(paths).__name__}"
             )
-        for path, text in paths.items():
+        for path, text in cast("Mapping[Any, Any]", paths).items():
             if not isinstance(path, str) or not isinstance(text, str):
                 raise TypeError(
                     f"Variant.{field_name}[{tool!r}] maps str -> str, got {path!r}: {text!r}"
@@ -103,7 +103,7 @@ def _param_map(value: Any) -> FrozenMap:
                     "(expected name(.name)* with optional [] after a name, e.g. "
                     "'edits[].old_text')"
                 )
-    return value if isinstance(value, FrozenMap) else FrozenMap(value)
+    return value if isinstance(value, FrozenMap) else FrozenMap(cast("Mapping[Any, Any]", value))
 
 
 def apply_param_descriptions(
@@ -121,23 +121,27 @@ def apply_param_descriptions(
         node: Any = result
         for match in _PARAM_SEGMENT.finditer(path):
             name, brackets = match.group(1), match.group(2)
-            props = node.get("properties") if isinstance(node, dict) else None
-            if not isinstance(props, dict) or name not in props:
+            raw_props: object = (
+                cast("dict[str, Any]", node).get("properties") if isinstance(node, dict) else None
+            )
+            if not isinstance(raw_props, dict) or name not in raw_props:
                 raise VariantError(
                     f"variant {variant!r}: tool {tool!r} has no parameter path {path!r} "
                     f"(no property {name!r})",
                     variant=variant, tool=tool, path=path,
                 )
-            node = props[name]
+            node = cast("dict[str, Any]", raw_props)[name]
             for _ in range(len(brackets) // 2):
-                items = node.get("items") if isinstance(node, dict) else None
-                if not isinstance(items, dict):
+                raw_items: object = (
+                    cast("dict[str, Any]", node).get("items") if isinstance(node, dict) else None
+                )
+                if not isinstance(raw_items, dict):
                     raise VariantError(
                         f"variant {variant!r}: tool {tool!r} has no parameter path {path!r} "
                         f"({name!r} has no items schema)",
                         variant=variant, tool=tool, path=path,
                     )
-                node = items
+                node = cast("dict[str, Any]", raw_items)
         if not isinstance(node, dict):
             raise VariantError(
                 f"variant {variant!r}: tool {tool!r} parameter path {path!r} is not a schema "
@@ -159,10 +163,10 @@ def _as_path(value: Any, field_name: str) -> Path | None:
 def _str_map(value: Any, field_name: str) -> FrozenMap:
     if not isinstance(value, Mapping):
         raise TypeError(f"Variant.{field_name} must be a mapping, got {type(value).__name__}")
-    for key, text in value.items():
+    for key, text in cast("Mapping[Any, Any]", value).items():
         if not isinstance(key, str) or not isinstance(text, str):
             raise TypeError(f"Variant.{field_name} maps str -> str, got {key!r}: {text!r}")
-    return value if isinstance(value, FrozenMap) else FrozenMap(value)
+    return value if isinstance(value, FrozenMap) else FrozenMap(cast("Mapping[Any, Any]", value))
 
 
 @dataclass(frozen=True)
@@ -180,7 +184,7 @@ class Variant:
     )
 
     def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not self.name:
+        if not isinstance(cast("object", self.name), str) or not self.name:
             raise ValueError("Variant.name must be a non-empty string")
         for name in ("tool_descriptions_dir", "templates_dir", "builtin_skills_dir"):
             object.__setattr__(self, name, _as_path(getattr(self, name), name))
@@ -282,7 +286,7 @@ def _sampling_json(sampling: Sampling | None) -> str:
         if value is None or value == ():
             continue
         if isinstance(value, Mapping):  # logit_bias: int and str keys -> str
-            value = {str(k): v for k, v in value.items()}
+            value = {str(k): v for k, v in cast("Mapping[Any, Any]", value).items()}
         out[f.name] = thaw(value)
     return _canonical(out)
 

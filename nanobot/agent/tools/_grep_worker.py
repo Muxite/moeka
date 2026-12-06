@@ -19,12 +19,15 @@ Protocol (one JSON object per line, both directions):
 import json
 import re
 import sys
+from typing import Any
 
 
 def main() -> int:
     stdin = sys.stdin.buffer
     out = sys.stdout.buffer
     setup = json.loads(stdin.readline())
+    regex: re.Pattern[str] | None
+    setup_error = ""
     try:
         regex = re.compile(setup["pattern"], setup["flags"])
     except re.error as exc:
@@ -32,10 +35,10 @@ def main() -> int:
         setup_error = str(exc)
     for raw in stdin:
         if regex is None:
-            reply = {"error": f"invalid regex pattern: {setup_error}"}
+            reply: dict[str, Any] = {"error": f"invalid regex pattern: {setup_error}"}
         else:
             texts = json.loads(raw.decode("utf-8", "surrogatepass"))["texts"]
-            starts = []
+            starts: list[int] = []
             for text in texts:
                 match = regex.search(text)
                 starts.append(match.start() if match else -1)

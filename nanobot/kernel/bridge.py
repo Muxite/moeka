@@ -10,7 +10,7 @@ import contextvars
 import threading
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import Future
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from loguru import logger
 
@@ -164,7 +164,7 @@ class LoopThread:
             task = handle.get("task")
             if task is not None and not task.done():
                 try:
-                    loop.call_soon_threadsafe(task.cancel)
+                    cast("asyncio.AbstractEventLoop", loop).call_soon_threadsafe(task.cancel)
                 except RuntimeError:
                     pass  # loop already closed
 
@@ -182,7 +182,7 @@ class LoopThread:
                     self._pending.pop(fut, None)
                 return
             try:
-                task = loop.create_task(coro, context=ctx)
+                task = cast("asyncio.AbstractEventLoop", loop).create_task(coro, context=ctx)
             except Exception as exc:  # noqa: BLE001 - surface to the caller's future
                 self._settle(fut, exc=exc)
                 return

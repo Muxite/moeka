@@ -92,7 +92,7 @@ class ApplyPatchTool(_FsTool):
     def name(self) -> str:
         return "apply_patch"
 
-    description = description_from_file("apply_patch")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("apply_patch")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     _capability_names = frozenset({"fs.read", "fs.write"})
 
@@ -102,8 +102,9 @@ class ApplyPatchTool(_FsTool):
         cap = "fs.read" if params.get("dry_run") is True else "fs.write"
         edits = params.get("edits")
         paths: list[str] = []
-        for edit in edits if isinstance(edits, list) else []:
-            path = edit.get("path") if isinstance(edit, dict) else None
+        edit_items = cast("list[object]", edits) if isinstance(edits, list) else []
+        for edit in edit_items:
+            path = cast("dict[str, Any]", edit).get("path") if isinstance(edit, dict) else None
             if path is not None and str(path) not in paths:
                 paths.append(str(path))
         return [capability_request(cap, p) for p in paths]

@@ -273,7 +273,7 @@ class Schema(ABC):
         """
         raw_type = schema.get("type")
         if isinstance(raw_type, list):
-            members = [x for x in raw_type if isinstance(x, str) and x != "null"]
+            members = [x for x in cast("list[object]", raw_type) if isinstance(x, str) and x != "null"]
             if len(members) > 1:
                 if val is None and ("null" in raw_type or schema.get("nullable", False)):
                     return []

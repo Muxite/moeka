@@ -182,7 +182,11 @@ class FakeProvider(LLMProvider):
             messages=messages, kwargs=kwargs, provider_context=context, stream=stream,
         )
 
-    async def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> LLMResponse:
+    # The fake records exactly the kwargs a caller passed, so it keeps ``**kwargs``
+    # instead of the base class's full parameter list.
+    async def chat(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, messages: list[dict[str, Any]], **kwargs: Any,
+    ) -> LLMResponse:
         return await self._answer(self._record(messages, kwargs, None, False))
 
     async def chat_with_context(
@@ -214,7 +218,9 @@ class FakeProvider(LLMProvider):
                 raise
         return response
 
-    async def chat_stream(self, messages: list[dict[str, Any]], **kwargs: Any) -> LLMResponse:
+    async def chat_stream(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, messages: list[dict[str, Any]], **kwargs: Any,
+    ) -> LLMResponse:
         return await self._stream(messages, kwargs, None)
 
     async def chat_stream_with_context(

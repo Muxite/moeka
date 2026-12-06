@@ -46,7 +46,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from nanobot.kernel.frozen import FrozenMap, freeze
 from nanobot.sdk.types import SessionSnapshot
@@ -111,28 +111,29 @@ def _prepare(raw: Any) -> tuple[str, Any, dict[str, Any]]:
 
     if not isinstance(raw, Mapping):
         raise TypeError(f"append() takes message mappings, got {type(raw).__name__}")
-    role = raw.get("role")
+    msg = cast("Mapping[str, Any]", raw)
+    role = msg.get("role")
     if role not in _ROLES:
         raise ValueError(f"message role must be one of {sorted(_ROLES)}, got {role!r}")
-    if "content" not in raw and not (role == "assistant" and raw.get("tool_calls")):
+    if "content" not in msg and not (role == "assistant" and msg.get("tool_calls")):
         raise ValueError(f"a {role} message needs content")
-    name = raw.get("name")
+    name = msg.get("name")
     if name is not None and not isinstance(name, str):
         raise ValueError(f"message name must be a str, got {type(name).__name__}")
     # Trusted runtime context is only ever added by the agent loop itself.
     extra = {
-        key: _plain(value) for key, value in raw.items()
+        key: _plain(value) for key, value in msg.items()
         if key not in ("role", "content", RUNTIME_CONTEXT_HISTORY_META)
     }
-    return role, _plain(raw.get("content")), extra
+    return role, _plain(msg.get("content")), extra
 
 
 def _plain(value: Any) -> Any:
     """A deep, JSON-shaped copy: mappings -> dicts, lists/tuples -> lists."""
     if isinstance(value, Mapping):
-        return {key: _plain(item) for key, item in value.items()}
+        return {key: _plain(item) for key, item in cast("Mapping[Any, Any]", value).items()}
     if isinstance(value, (list, tuple)):
-        return [_plain(item) for item in value]
+        return [_plain(item) for item in cast("list[Any] | tuple[Any, ...]", value)]
     return deepcopy(value)
 
 
@@ -142,8 +143,8 @@ class _LoopCalls:
     _kernel: Kernel
 
     def _call(self, fn: Callable[[], T]) -> T:
-        bridge = self._kernel._bridge
-        if threading.current_thread() is bridge._thread:
+        bridge = self._kernel._bridge  # pyright: ignore[reportPrivateUsage]
+        if threading.current_thread() is bridge._thread:  # pyright: ignore[reportPrivateUsage]
             return fn()
 
         async def go() -> T:
@@ -152,16 +153,16 @@ class _LoopCalls:
         return bridge.run(go())
 
     async def _on_loop(self, coro: Awaitable[T]) -> T:
-        bridge = self._kernel._bridge
-        if threading.current_thread() is bridge._thread:
+        bridge = self._kernel._bridge  # pyright: ignore[reportPrivateUsage]
+        if threading.current_thread() is bridge._thread:  # pyright: ignore[reportPrivateUsage]
             return await coro
         return await asyncio.wrap_future(bridge.submit(coro))
 
     def _sync(self, coro: Awaitable[T]) -> T:
-        return self._kernel._bridge.run(coro)
+        return self._kernel._bridge.run(coro)  # pyright: ignore[reportPrivateUsage]
 
     def _manager(self) -> SessionManager:
-        return self._kernel._session_manager()
+        return self._kernel._session_manager()  # pyright: ignore[reportPrivateUsage]
 
     def _stored(self, key: str) -> StoredSession:
         """The live (cached) stored session for *key*; ``KeyError`` if there is none."""
@@ -180,7 +181,7 @@ class _LoopCalls:
 
     def _busy(self, key: str, op: str) -> asyncio.Lock:
         """The key's lock, refusing (without waiting) when it is held."""
-        lock = self._kernel._session_lock(key)
+        lock = self._kernel._session_lock(key)  # pyright: ignore[reportPrivateUsage]
         if lock.locked():
             raise SessionBusyError(
                 f"cannot {op} session {key!r}: it is in use (a run is in progress)"
@@ -188,10 +189,10 @@ class _LoopCalls:
         return lock
 
     def _forget_file_state(self, key: str) -> None:
-        with self._kernel._agents_lock:
-            agents = list(self._kernel._agents.values())
+        with self._kernel._agents_lock:  # pyright: ignore[reportPrivateUsage]
+            agents = list(self._kernel._agents.values())  # pyright: ignore[reportPrivateUsage]
         for agent in agents:
-            loop = agent._loop
+            loop = agent._loop  # pyright: ignore[reportPrivateUsage]
             if loop is not None:
                 loop.discard_session_file_state(key)
 
@@ -249,7 +250,7 @@ class Session(_LoopCalls):
                     f"{to.key!r}@{n}"
                 )
             return n
-        if isinstance(to, bool) or not isinstance(to, int):
+        if isinstance(to, bool) or not isinstance(cast("object", to), int):
             raise TypeError(f"expected a Checkpoint or int, got {type(to).__name__}")
         if not 0 <= to <= len(messages):
             raise ValueError(f"message count must be in 0..{len(messages)}, got {to}")
@@ -266,13 +267,13 @@ class Session(_LoopCalls):
         ``name`` field marks the speaker. Waits for the key's lock (an in-progress
         run), up to *timeout* seconds if given, then raises :class:`SessionBusyError`.
         """
-        self._kernel._refuse_write("session.append")
+        self._kernel._refuse_write("session.append")  # pyright: ignore[reportPrivateUsage]
         prepared = [_prepare(m) for m in messages]
         return await self._on_loop(self._append(prepared, timeout))
 
     async def _append(self, prepared: list[tuple[str, Any, dict[str, Any]]],
                       timeout: float | None) -> Checkpoint:
-        lock = self._kernel._session_lock(self._key)
+        lock = self._kernel._session_lock(self._key)  # pyright: ignore[reportPrivateUsage]
         try:
             async with asyncio.timeout(timeout):
                 await lock.acquire()
@@ -292,7 +293,7 @@ class Session(_LoopCalls):
     def append_sync(self, *messages: Mapping[str, Any],
                     timeout: float | None = None) -> Checkpoint:
         """Blocking :meth:`append`."""
-        self._kernel._refuse_write("session.append_sync")
+        self._kernel._refuse_write("session.append_sync")  # pyright: ignore[reportPrivateUsage]
         prepared = [_prepare(m) for m in messages]
         return self._sync(self._append(prepared, timeout))
 
@@ -302,7 +303,7 @@ class Session(_LoopCalls):
         Raises :class:`SessionBusyError` if the key is in use and
         :class:`CheckpointMismatch` if the checkpoint's prefix has diverged.
         """
-        self._kernel._refuse_write("session.rewind")
+        self._kernel._refuse_write("session.rewind")  # pyright: ignore[reportPrivateUsage]
         await self._on_loop(self._rewind(to))
 
     async def _rewind(self, to: Checkpoint | int) -> None:
@@ -314,7 +315,7 @@ class Session(_LoopCalls):
 
     def rewind_sync(self, to: Checkpoint | int) -> None:
         """Blocking :meth:`rewind`."""
-        self._kernel._refuse_write("session.rewind_sync")
+        self._kernel._refuse_write("session.rewind_sync")  # pyright: ignore[reportPrivateUsage]
         self._sync(self._rewind(to))
 
     async def fork(self, at: Checkpoint | int | None = None, *,
@@ -326,7 +327,7 @@ class Session(_LoopCalls):
         the consolidation state that lies within the prefix. Raises
         :class:`SessionBusyError` if this session is in use.
         """
-        self._kernel._refuse_write("session.fork")
+        self._kernel._refuse_write("session.fork")  # pyright: ignore[reportPrivateUsage]
         return await self._on_loop(self._fork(at, key))
 
     async def _fork(self, at: Checkpoint | int | None, key: str | None) -> Session:
@@ -347,23 +348,23 @@ class Session(_LoopCalls):
     def fork_sync(self, at: Checkpoint | int | None = None, *,
                   key: str | None = None) -> Session:
         """Blocking :meth:`fork`."""
-        self._kernel._refuse_write("session.fork_sync")
+        self._kernel._refuse_write("session.fork_sync")  # pyright: ignore[reportPrivateUsage]
         return self._sync(self._fork(at, key))
 
     async def set_metadata(self, **kv: Any) -> None:
         """Merge *kv* into the metadata and save (waits for the key's lock)."""
-        self._kernel._refuse_write("session.set_metadata")
+        self._kernel._refuse_write("session.set_metadata")  # pyright: ignore[reportPrivateUsage]
         await self._on_loop(self._set_metadata(kv))
 
     async def _set_metadata(self, kv: dict[str, Any]) -> None:
-        async with self._kernel._session_lock(self._key):
+        async with self._kernel._session_lock(self._key):  # pyright: ignore[reportPrivateUsage]
             session = self._stored(self._key)
             session.metadata.update(_plain(kv))
             self._manager().save(session)
 
     def set_metadata_sync(self, **kv: Any) -> None:
         """Blocking :meth:`set_metadata`."""
-        self._kernel._refuse_write("session.set_metadata_sync")
+        self._kernel._refuse_write("session.set_metadata_sync")  # pyright: ignore[reportPrivateUsage]
         self._sync(self._set_metadata(kv))
 
     def __eq__(self, other: object) -> bool:
@@ -395,7 +396,7 @@ class Sessions(_LoopCalls):
 
         An existing key raises ``ValueError``.
         """
-        self._kernel._refuse_write("sessions.create")
+        self._kernel._refuse_write("sessions.create")  # pyright: ignore[reportPrivateUsage]
         return await self._on_loop(self._create(key, metadata))
 
     async def _create(self, key: str | None, metadata: Mapping[str, Any] | None) -> Session:
@@ -414,7 +415,7 @@ class Sessions(_LoopCalls):
     def create_sync(self, key: str | None = None,
                     metadata: Mapping[str, Any] | None = None) -> Session:
         """Blocking :meth:`create`."""
-        self._kernel._refuse_write("sessions.create_sync")
+        self._kernel._refuse_write("sessions.create_sync")  # pyright: ignore[reportPrivateUsage]
         return self._sync(self._create(key, metadata))
 
     def get(self, key: str) -> Session | None:
@@ -423,7 +424,7 @@ class Sessions(_LoopCalls):
 
     def open(self, key: str) -> Session:
         """The handle for *key*, creating (and saving) an empty session if needed."""
-        self._kernel._refuse_write("sessions.open")
+        self._kernel._refuse_write("sessions.open")  # pyright: ignore[reportPrivateUsage]
         _check_key(key)
 
         def get_or_create() -> None:
@@ -439,7 +440,7 @@ class Sessions(_LoopCalls):
 
         def rows() -> list[SessionInfo]:
             manager = self._manager()
-            out = []
+            out: list[SessionInfo] = []
             for row in manager.list_sessions():
                 key = str(row.get("key") or "")
                 session = manager.get_cached(key) or manager.read_session_snapshot(key)
@@ -462,14 +463,14 @@ class Sessions(_LoopCalls):
         the metadata are restored as they were; a committed summary's offset is
         recovered from the transcript's latest summary marker.
         """
-        self._kernel._refuse_write("sessions.restore")
+        self._kernel._refuse_write("sessions.restore")  # pyright: ignore[reportPrivateUsage]
         return await self._on_loop(self._restore(snapshot, key))
 
     async def _restore(self, snapshot: SessionSnapshot, key: str | None) -> Session:
         from nanobot.sdk.clients import SessionClient
         from nanobot.session.summary import is_summary_checkpoint
 
-        if not isinstance(snapshot, SessionSnapshot):
+        if not isinstance(cast("object", snapshot), SessionSnapshot):
             raise TypeError(f"restore() needs a SessionSnapshot, got {type(snapshot).__name__}")
         target = key if key is not None else snapshot.key
         _check_key(target)
@@ -478,7 +479,7 @@ class Sessions(_LoopCalls):
             if self._exists(target):
                 raise ValueError(f"session {target!r} already exists")
             try:
-                await SessionClient(_ManagerHost(manager)).restore(
+                await SessionClient(cast("Any", _ManagerHost(manager))).restore(
                     snapshot, session_key=target, save=False,
                 )
             except BaseException:
@@ -493,12 +494,12 @@ class Sessions(_LoopCalls):
 
     def restore_sync(self, snapshot: SessionSnapshot, *, key: str | None = None) -> Session:
         """Blocking :meth:`restore`."""
-        self._kernel._refuse_write("sessions.restore_sync")
+        self._kernel._refuse_write("sessions.restore_sync")  # pyright: ignore[reportPrivateUsage]
         return self._sync(self._restore(snapshot, key))
 
     async def delete(self, key: str) -> bool:
         """Delete a session; ``True`` if one existed. Refused while the key is in use."""
-        self._kernel._refuse_write("sessions.delete")
+        self._kernel._refuse_write("sessions.delete")  # pyright: ignore[reportPrivateUsage]
         return await self._on_loop(self._delete(key))
 
     async def _delete(self, key: str) -> bool:
@@ -506,13 +507,13 @@ class Sessions(_LoopCalls):
             deleted = self._manager().delete_session(key)
             self._forget_file_state(key)
         # A handle kept by the host recreates nothing: reads raise KeyError.
-        if not self._kernel._session_lock(key).locked():
-            self._kernel._session_locks.pop(key, None)
+        if not self._kernel._session_lock(key).locked():  # pyright: ignore[reportPrivateUsage]
+            self._kernel._session_locks.pop(key, None)  # pyright: ignore[reportPrivateUsage]
         return deleted
 
     def delete_sync(self, key: str) -> bool:
         """Blocking :meth:`delete`."""
-        self._kernel._refuse_write("sessions.delete_sync")
+        self._kernel._refuse_write("sessions.delete_sync")  # pyright: ignore[reportPrivateUsage]
         return self._sync(self._delete(key))
 
     def __repr__(self) -> str:

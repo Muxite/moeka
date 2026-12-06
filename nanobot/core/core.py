@@ -30,7 +30,14 @@ Usage::
 from __future__ import annotations
 
 import importlib
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Generator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
@@ -218,7 +225,7 @@ class MoekaCore:
         profile: Any | None = None,
         workspace: str | Path | None = None,
         **kwargs: Any,
-    ) -> Iterator[MoekaCore]:
+    ) -> Generator[MoekaCore, None, None]:
         """:meth:`scoped`'s implementation, unwarned — see that method, and
         :meth:`_create_impl` on why internal callers use this instead."""
         import shutil
@@ -246,7 +253,7 @@ class MoekaCore:
         profile: Any | None = None,
         workspace: str | Path | None = None,
         **kwargs: Any,
-    ) -> Iterator[MoekaCore]:
+    ) -> Generator[MoekaCore, None, None]:
         """Context-managed core whose workspace is guaranteed to be cleaned up.
 
         When *workspace* is omitted an ephemeral temp dir is created and removed
@@ -280,7 +287,7 @@ class MoekaCore:
         profile: Any | None = None,
         workspace: str | Path | None = None,
         **kwargs: Any,
-    ) -> AsyncIterator[MoekaCore]:
+    ) -> AsyncGenerator[MoekaCore, None]:
         """Async twin of :meth:`scoped` for hosts already inside an event loop.
 
         .. deprecated::
@@ -737,7 +744,11 @@ class MoekaCore:
     ) -> tuple[str, str | None]:
         from nanobot.utils.document import extract_text
 
-        candidate = Path(text_or_path) if isinstance(text_or_path, (str, Path)) else None
+        candidate = (
+            Path(text_or_path)
+            if isinstance(text_or_path, (str, Path))  # pyright: ignore[reportUnnecessaryIsInstance]
+            else None
+        )
         if candidate is not None and len(str(text_or_path)) < 4096 and candidate.exists() \
                 and candidate.is_file():
             extracted = extract_text(candidate)
@@ -836,15 +847,15 @@ class MoekaCore:
         as the model produces it; the full result is still returned at the end.
         """
         capture = SDKCaptureHook()
-        prev = self._loop._extra_hooks
+        prev = self._loop._extra_hooks  # pyright: ignore[reportPrivateUsage]
         base_hooks = list(hooks) if hooks is not None else list(prev or [])
-        self._loop._extra_hooks = [capture, *base_hooks]
+        self._loop._extra_hooks = [capture, *base_hooks]  # pyright: ignore[reportPrivateUsage]
         try:
             response = await self._loop.process_direct(
                 message, session_key=session_key, media=media, on_stream=on_token,
             )
         finally:
-            self._loop._extra_hooks = prev
+            self._loop._extra_hooks = prev  # pyright: ignore[reportPrivateUsage]
             self._drain_outbound()
 
         content = (response.content if response else None) or ""

@@ -42,7 +42,7 @@ import threading
 import time
 import uuid
 from collections.abc import (
-    AsyncIterator,
+    AsyncGenerator,
     Callable,
     Generator,
     Iterable,
@@ -53,7 +53,7 @@ from collections.abc import (
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from loguru import logger
 
@@ -146,7 +146,7 @@ class GenerateOptions:
     prompt_version: str | None = None
 
     def __post_init__(self) -> None:
-        if self.sampling is None:
+        if self.sampling is None:  # pyright: ignore[reportUnnecessaryComparison]
             object.__setattr__(self, "sampling", Sampling())
         for name in ("response_format", "extra_body"):
             value = getattr(self, name)
@@ -459,9 +459,9 @@ def _with_json_system(
 
 def _canonical_default(value: Any) -> Any:
     if isinstance(value, Mapping):
-        return dict(value)
+        return dict(cast("Mapping[Any, Any]", value))
     if isinstance(value, (set, frozenset)):
-        return sorted(value, key=repr)
+        return sorted(cast("set[Any]", value), key=repr)
     if isinstance(value, (bytes, bytearray)):
         return hashlib.sha256(bytes(value)).hexdigest()
     return repr(value)
@@ -550,7 +550,7 @@ class LLM:
         from nanobot.kernel.ledger import PricingTable
         from nanobot.providers.factory import attach_ledger
 
-        if not isinstance(spec, ModelSpec):
+        if not isinstance(spec, ModelSpec):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"spec must be a ModelSpec, got {type(spec).__name__}")
         pricing = _spec_pricing(spec)
         with self._lock:
@@ -620,8 +620,8 @@ class LLM:
     def _credential_ref(self, ref: str) -> str:
         """The host's ref name for kernel ref *ref* (a ``ProviderSpec.credential`` alias)."""
         aliases = getattr(self._kernel.core_env.credentials, "_aliases", None)
-        if isinstance(aliases, dict) and isinstance(aliases.get(ref), str):
-            return aliases[ref]
+        if isinstance(aliases, dict) and isinstance(cast("dict[str, Any]", aliases).get(ref), str):
+            return cast("str", aliases[ref])
         return ref
 
     def _route(self, model: str | None) -> _Route:
@@ -653,13 +653,13 @@ class LLM:
 
     async def _on_loop(self, coro: Any) -> Any:
         """Await *coro* on the kernel loop thread (directly when already on it)."""
-        bridge = self._kernel._bridge
-        if threading.current_thread() is bridge._thread:
+        bridge = self._kernel._bridge  # pyright: ignore[reportPrivateUsage]
+        if threading.current_thread() is bridge._thread:  # pyright: ignore[reportPrivateUsage]
             return await coro
         return await asyncio.wrap_future(bridge.submit(coro))
 
     def _run_sync(self, coro: Any) -> Any:
-        return self._kernel._bridge.run(coro)
+        return self._kernel._bridge.run(coro)  # pyright: ignore[reportPrivateUsage]
 
     # -- request building ----------------------------------------------------------
 
@@ -765,7 +765,7 @@ class LLM:
                 retries=retries,
             )
         if model_cls is not None:
-            schema = model_cls.model_json_schema()  # type: ignore[attr-defined]
+            schema = cast("Any", model_cls).model_json_schema()
         native = opts.response_format
         if native is None and (route.spec is None or route.spec.native_json is not False):
             native = json_response_format(schema)
@@ -787,7 +787,7 @@ class LLM:
         return replace(opts, tags={**span_tags, **opts.tags})
 
     def _plan_request(self, request: Request) -> _Plan:
-        if not isinstance(request, Request):
+        if not isinstance(request, Request):  # pyright: ignore[reportUnnecessaryIsInstance]
             raise TypeError(f"expected a Request, got {type(request).__name__}")
         return self._plan(
             request.messages, request.opts or GenerateOptions(),
@@ -812,7 +812,7 @@ class LLM:
         lookup = getattr(getattr(provider, "_llm_call_observer", None), "pricing_for", None)
         if callable(lookup):
             try:
-                return lookup(provider.provider_name, model)
+                return cast("ModelPricing | None", lookup(provider.provider_name, model))
             except Exception:  # noqa: BLE001 - an unpriced estimate, never a failed call
                 logger.exception("pricing lookup failed for {}", model)
         return None
@@ -859,14 +859,16 @@ class LLM:
             max_tokens = kwargs.get("max_tokens")
             if not isinstance(max_tokens, int) or isinstance(max_tokens, bool):
                 max_tokens = (spec.max_tokens if spec else None) or provider.generation.max_tokens
-            messages = kwargs.get("messages") or []
+            messages: list[Any] = kwargs.get("messages") or []
             tools = kwargs.get("tools")
             return build_estimate(
                 call_id=_new_call_id(),
                 alias=alias,
                 model=model,
                 provider=provider.provider_name,
-                prompt_tokens=prompt_tokens_of(messages, tools if isinstance(tools, list) else None),
+                prompt_tokens=prompt_tokens_of(
+                    messages, cast("list[Any]", tools) if isinstance(tools, list) else None,
+                ),
                 max_output_tokens=max_tokens,
                 pricing=self._pricing_for(spec, provider, model),
                 # The active span's tags (an agent run's): per_tag caps apply to it.
@@ -935,7 +937,7 @@ class LLM:
             return key, None
         if hit is None:
             return key, None
-        if not isinstance(hit, Completion):
+        if not isinstance(hit, Completion):  # pyright: ignore[reportUnnecessaryIsInstance]
             logger.warning("response cache returned {} (not a Completion); ignored", type(hit))
             return key, None
         parsed = hit.parsed
@@ -1069,7 +1071,7 @@ class LLM:
                 async with deadline:
                     response = await route.provider.chat_with_retry(
                         # A deep copy: the retry loop may strip images in place.
-                        messages=copy.deepcopy(list(messages)),
+                        messages=cast("list[dict[str, Any]]", copy.deepcopy(list(messages))),
                         model=route.model,
                         provider_context=context,
                     )
@@ -1261,7 +1263,7 @@ class LLM:
         self, value: Any, solver: str, opts: GenerateOptions, call_id: str, started: float,
     ) -> Completion:
         dump = getattr(value, "model_dump_json", None)
-        text = dump() if callable(dump) else json.dumps(value, default=str)
+        text = cast("str", dump()) if callable(dump) else json.dumps(value, default=str)
         return Completion(
             text=text,
             parsed=value,
@@ -1344,7 +1346,7 @@ class LLM:
 
     async def _stream_deltas(
         self, messages: Sequence[Mapping[str, Any]], opts: GenerateOptions, out: _StreamResult,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncGenerator[str, None]:
         """Runs on the kernel loop: yields deltas, then stores the completion on *out*.
 
         *out* is a plain holder, not the ``TextStream``: the generator must not
@@ -1445,7 +1447,7 @@ class LLM:
 
     async def _batch(self, requests: list[Request], concurrency: int | None) -> BatchResult:
         for request in requests:
-            if not isinstance(request, Request):
+            if not isinstance(request, Request):  # pyright: ignore[reportUnnecessaryIsInstance]
                 raise TypeError(f"batch items must be Request, got {type(request).__name__}")
         limit = self._kernel.max_concurrency if concurrency is None else concurrency
         if limit < 1:
@@ -1552,7 +1554,7 @@ class TextStream:
     ) -> None:
         self._llm = llm
         self._result = _StreamResult()
-        self._gen = llm._stream_deltas(messages, opts, self._result)
+        self._gen = llm._stream_deltas(messages, opts, self._result)  # pyright: ignore[reportPrivateUsage]
         self._finished = False
 
     def __aiter__(self) -> TextStream:
@@ -1567,7 +1569,7 @@ class TextStream:
             return await gen.__anext__()
 
         try:
-            return await self._llm._on_loop(_next())
+            return await self._llm._on_loop(_next())  # pyright: ignore[reportPrivateUsage]
         except BaseException:
             self._finished = True
             raise
@@ -1587,7 +1589,7 @@ class TextStream:
         async def _close() -> None:
             await gen.aclose()
 
-        await self._llm._on_loop(_close())
+        await self._llm._on_loop(_close())  # pyright: ignore[reportPrivateUsage]
 
     async def __aenter__(self) -> TextStream:
         return self
@@ -1606,7 +1608,7 @@ class SyncTextStream:
 
     def __init__(self, stream: TextStream) -> None:
         self._stream = stream
-        self._iter: Iterator[str] = stream._llm._kernel._bridge.iterate(stream._gen)
+        self._iter: Iterator[str] = stream._llm._kernel._bridge.iterate(stream._gen)  # pyright: ignore[reportPrivateUsage]
 
     def __iter__(self) -> SyncTextStream:
         return self
@@ -1617,9 +1619,9 @@ class SyncTextStream:
     def completion(self) -> Completion:
         for _ in self._iter:
             pass
-        if self._stream._result.completion is None:
+        if self._stream._result.completion is None:  # pyright: ignore[reportPrivateUsage]
             raise RuntimeError("stream was closed before it completed")
-        return self._stream._result.completion
+        return self._stream._result.completion  # pyright: ignore[reportPrivateUsage]
 
     def close(self) -> None:
         """Stop the stream early (cancels the provider call). Idempotent."""

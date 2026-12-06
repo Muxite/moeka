@@ -136,6 +136,8 @@ class _FsTool(Tool):
     # The bundled-skills root for this instance: ``BUILTIN_SKILLS_DIR``, or a variant's
     # ``builtin_skills_dir`` (Task 8). ``None`` = the module default.
     _builtin_skills_dir: Path | None = None
+    # Configured capability trust dirs (spec 012 FR-008); set by ``create``.
+    _trust_dirs: list[Path] | tuple[Path, ...] = ()
 
     @classmethod
     def config_cls(cls):
@@ -487,7 +489,7 @@ class ReadFileTool(_FsTool):
     def name(self) -> str:
         return "read_file"
 
-    description = description_from_file("read_file")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("read_file")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     @property
     def read_only(self) -> bool:
@@ -788,7 +790,7 @@ class WriteFileTool(_FsTool):
     def name(self) -> str:
         return "write_file"
 
-    description = description_from_file("write_file")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("write_file")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     _capability_names = frozenset({"fs.write"})
 
@@ -1112,7 +1114,7 @@ class EditFileTool(_FsTool):
     def name(self) -> str:
         return "edit_file"
 
-    description = description_from_file("edit_file")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("edit_file")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     @staticmethod
     def _strip_trailing_ws(text: str) -> str:
@@ -1356,7 +1358,7 @@ class ListDirTool(_FsTool):
     def name(self) -> str:
         return "list_dir"
 
-    description = description_from_file("list_dir")  # pyright: ignore[reportAssignmentType]
+    description = description_from_file("list_dir")  # pyright: ignore[reportAssignmentType, reportIncompatibleMethodOverride]
 
     @property
     def read_only(self) -> bool:

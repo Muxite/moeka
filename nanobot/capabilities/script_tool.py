@@ -42,7 +42,7 @@ import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import yaml
 from loguru import logger
@@ -114,7 +114,7 @@ def load_manifest(bundle_dir: str | Path) -> ScriptManifest:
     escapes the bundle, a symlink, not a regular file, not executable) or
     ``timeout_s``.
     """
-    from nanobot.agent.skills import _SKILL_NAME
+    from nanobot.agent.skills import _SKILL_NAME  # pyright: ignore[reportPrivateUsage]
 
     bundle = Path(os.path.abspath(Path(bundle_dir)))
     manifest_file = bundle / MANIFEST_FILENAME
@@ -130,6 +130,7 @@ def load_manifest(bundle_dir: str | Path) -> ScriptManifest:
         raise ManifestError(MANIFEST_FILENAME, f"is not valid YAML ({exc})") from None
     if not isinstance(raw, dict):
         raise ManifestError(MANIFEST_FILENAME, "must be a YAML mapping")
+    raw = cast("dict[str, Any]", raw)
 
     name = raw.get("name")
     if not isinstance(name, str) or not name:
@@ -146,6 +147,7 @@ def load_manifest(bundle_dir: str | Path) -> ScriptManifest:
     parameters = raw.get("parameters")
     if not isinstance(parameters, dict):
         raise ManifestError("parameters", "required JSON Schema object (a mapping)")
+    parameters = cast("dict[str, Any]", parameters)
     if parameters.get("type", "object") != "object":
         raise ManifestError("parameters", "must be a JSON Schema of type 'object'")
     properties = parameters.get("properties", {})
@@ -156,6 +158,7 @@ def load_manifest(bundle_dir: str | Path) -> ScriptManifest:
     output_schema = raw.get("output_schema")
     if output_schema is not None and not isinstance(output_schema, dict):
         raise ManifestError("output_schema", "must be a JSON Schema (a mapping)")
+    output_schema = cast("dict[str, Any] | None", output_schema)
 
     if raw.get("io") is None:
         raise ManifestError("io", "required (spec 011 io block)")
@@ -185,7 +188,7 @@ def load_manifest(bundle_dir: str | Path) -> ScriptManifest:
         timeout_s=timeout,
         bundle_dir=bundle,
         output_schema=output_schema,
-        raw_io=dict(raw["io"]) if isinstance(raw["io"], dict) else {},
+        raw_io=dict(cast("dict[str, Any]", raw["io"])) if isinstance(raw["io"], dict) else {},
     )
 
 
@@ -624,9 +627,13 @@ def build_script_tools(
 
 def settings_from(raw: Mapping[str, Any] | Any) -> bool:
     """``tools.script.enabled`` from a ``ToolsConfig`` (or a mapping)."""
-    script = raw.get("script") if isinstance(raw, Mapping) else getattr(raw, "script", None)
+    script = (
+        cast("Mapping[str, Any]", raw).get("script")
+        if isinstance(raw, Mapping)
+        else getattr(raw, "script", None)
+    )
     if isinstance(script, Mapping):
-        return script.get("enabled") is True
+        return cast("Mapping[str, Any]", script).get("enabled") is True
     return getattr(script, "enabled", False) is True
 
 

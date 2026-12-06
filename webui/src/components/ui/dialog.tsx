@@ -55,7 +55,7 @@ interface DialogContentProps
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, showCloseButton = true, overlayClassName, onOpenAutoFocus, ...props }, ref) => {
+>(({ className, children, showCloseButton = true, overlayClassName, onOpenAutoFocus, onEscapeKeyDown, ...props }, ref) => {
   const { t } = useTranslation();
   const [container, setContainer] = React.useState<HTMLDivElement | null>(null);
   const contentNode = React.useRef<HTMLDivElement | null>(null);
@@ -107,6 +107,14 @@ const DialogContent = React.forwardRef<
             className,
           )}
           {...props}
+          onEscapeKeyDown={(event) => {
+            onEscapeKeyDown?.(event);
+            // Nested popovers own their Escape (they sit in a separate
+            // dismissable-layer stack); don't also close the dialog.
+            if (event.target instanceof Element && event.target.closest("[data-escape-owner]")) {
+              event.preventDefault();
+            }
+          }}
         >
           <FloatingPortalContext.Provider value={container}>
             {children}

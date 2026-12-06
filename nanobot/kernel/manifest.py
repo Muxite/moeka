@@ -43,7 +43,7 @@ import re
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, field_serializer, field_validator, model_validator
 
@@ -85,20 +85,23 @@ def _check_schema(schema: Any, path: str = "$") -> None:
     """Raise ``ValueError`` when ``schema`` is structurally not a JSON Schema."""
     if not isinstance(schema, dict):
         raise ValueError(f"{path}: schema must be an object")
+    schema = cast("dict[str, Any]", schema)
     if "type" in schema:
         t = schema["type"]
-        types = t if isinstance(t, list) else [t]
+        types = cast("list[Any]", t) if isinstance(t, list) else [t]
         if not types or any(not isinstance(x, str) or x not in _JSON_TYPES for x in types):
             raise ValueError(f"{path}.type: expected one of {sorted(_JSON_TYPES)}, got {t!r}")
     if "properties" in schema:
         props = schema["properties"]
         if not isinstance(props, dict):
             raise ValueError(f"{path}.properties: must be an object")
-        for key, sub in props.items():
+        for key, sub in cast("dict[Any, Any]", props).items():
             _check_schema(sub, f"{path}.properties.{key}")
     if "required" in schema:
         req = schema["required"]
-        if not isinstance(req, list) or any(not isinstance(x, str) for x in req):
+        if not isinstance(req, list) or any(
+            not isinstance(x, str) for x in cast("list[Any]", req)
+        ):
             raise ValueError(f"{path}.required: must be a list of strings")
     if "items" in schema:
         _check_schema(schema["items"], f"{path}.items")
@@ -108,7 +111,7 @@ def _check_capabilities(
     values: tuple[str, ...], pattern: re.Pattern[str], what: str,
 ) -> tuple[str, ...]:
     for value in values:
-        if not isinstance(value, str) or pattern.fullmatch(value) is None:
+        if not isinstance(value, str) or pattern.fullmatch(value) is None:  # pyright: ignore[reportUnnecessaryIsInstance]
             raise ValueError(f"malformed {what} {value!r}: expected 'family.action'")
     return values
 
@@ -307,7 +310,7 @@ def compute_version_hash(root: Path, manifest: PluginManifest | Mapping[str, Any
         raise ValueError(f"plugin package {root} is not a directory")
     _reject_symlinks(root)
     real_root = root.resolve()
-    fingerprint = agent_plugins._package_fingerprint(
+    fingerprint = agent_plugins._package_fingerprint(  # pyright: ignore[reportPrivateUsage]
         root, exclude=frozenset({MANIFEST_FILENAME}),
     )
     if fingerprint is None:
