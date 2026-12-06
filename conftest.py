@@ -15,7 +15,31 @@ import certifi
 import pytest
 from loguru import logger
 
-from tests._home_guard import path_is_guarded
+
+def _bind_repo_tests_package() -> None:
+    """Make ``import tests`` mean this repo's ``tests/``, not a site-packages one.
+
+    ``tests/`` has no ``__init__.py``, so it is a namespace package, and a regular
+    package of the same name anywhere on ``sys.path`` wins over it. The WhatsApp
+    channel's dependency neonize pulls in linkpreview, which installs a top-level
+    ``tests`` package, so in CI (all channel deps installed) ``tests._home_guard``
+    and every ``from tests.… import`` failed to resolve.
+    """
+    import importlib.machinery
+    import importlib.util
+
+    ours = str(Path(__file__).resolve().parent / "tests")
+    current = sys.modules.get("tests")
+    if current is not None and list(getattr(current, "__path__", [])) == [ours]:
+        return
+    spec = importlib.machinery.ModuleSpec("tests", None, is_package=True)
+    spec.submodule_search_locations = [ours]
+    sys.modules["tests"] = importlib.util.module_from_spec(spec)
+
+
+_bind_repo_tests_package()
+
+from tests._home_guard import path_is_guarded  # noqa: E402
 
 # --- Real-$HOME isolation --------------------------------------------------
 #
