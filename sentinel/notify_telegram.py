@@ -24,6 +24,7 @@ EVENTS = {
     "recovered": "Mesh recovered after the medic.",
     "still_down": "Medic finished but the mesh is still down.",
     "gave_up": "Mesh still down and the daily medic cap is used up. Needs you.",
+    "medic_auth_missing": "The medic has no usable login token file, so it may fail to start. Needs you.",
     "test": "Test message: sentinel notifications reach you.",
 }
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,62}$")

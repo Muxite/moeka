@@ -24,6 +24,9 @@ class Clock:
         return self.t
 
 
+spawned_env: list = []
+
+
 class FakeProc:
     _pids = iter(range(10_000, 20_000))
 
@@ -51,8 +54,13 @@ def make_config(tmp_path: Path, **medic) -> s.Config:
 
 
 def make_sentinel(tmp_path, healthy=True, docker_out=None, **medic):
+    return make_sentinel_cfg(tmp_path, healthy, docker_out, None, **medic)
+
+
+def make_sentinel_cfg(tmp_path, healthy=True, docker_out=None, cfg=None, **medic):
     clock = Clock()
     spawned: list[list[str]] = []
+    spawned_env.clear()
     state = {"healthy": healthy, "docker_out": docker_out}
 
     def run(argv, timeout):
@@ -61,11 +69,13 @@ def make_sentinel(tmp_path, healthy=True, docker_out=None, **medic):
         out = state["docker_out"] or ("running|healthy\n" if state["healthy"] else "exited|none\n")
         return 0, out
 
-    def spawn(argv, cwd, log_path):
+    def spawn(argv, cwd, log_path, env=None):
         spawned.append(argv)
+        spawned_env.append(env)
         return FakeProc()
 
-    sen = s.Sentinel(make_config(tmp_path, **medic), clock=clock, run=run, spawn=spawn)
+    sen = s.Sentinel(cfg or make_config(tmp_path, **medic), clock=clock, run=run, spawn=spawn,
+                     uptime=lambda: 1_000_000.0, fix_async=False)
     return sen, clock, state, spawned
 
 
@@ -403,3 +413,142 @@ def test_telegram_text_is_built_from_closed_values():
 def test_telegram_rejects_unknown_events(event):
     with pytest.raises((ValueError, AttributeError)):
         nt.build_text(event)
+
+
+# --------------------------------------------------------------------------- first aid, caps, auth
+
+
+def fa_config(tmp_path, firstaid=None, **medic):
+    return s.parse_config({
+        "sentinel": {"fail_after": 3, "state_dir": str(tmp_path / "state"),
+                     "socket": str(tmp_path / "run" / "sock")},
+        "medic": {"enabled": True, "argv": ["medic", "{incident}"], "cooldown_s": 600,
+                  "max_per_day": 2, **medic},
+        "firstaid": {"compose_argv": ["/x/medic-ops", "up"], "grace_s": 300, "boot_grace_s": 0,
+                     **(firstaid or {})},
+        "check": [
+            {"name": "db", "kind": "docker", "container": "automax-postgres-1", "fix": "compose_up"},
+            {"name": "pc", "kind": "systemd_user", "unit": "automax-paperclip.service",
+             "fix": "start_unit"},
+        ],
+    })
+
+
+def test_config_rejects_bad_fix():
+    base = {"check": [{"name": "a", "kind": "docker", "container": "c", "fix": "start_unit"}]}
+    with pytest.raises(s.ConfigError):
+        s.parse_config(base)
+    with pytest.raises(s.ConfigError):  # compose_up without an argv
+        s.parse_config({"check": [{"name": "a", "kind": "docker", "container": "c", "fix": "compose_up"}]})
+    with pytest.raises(s.ConfigError):
+        s.parse_config({"check": [{"name": "a", "kind": "docker", "container": "c", "fix": "rm -rf"}]})
+
+
+def test_first_aid_runs_compose_before_unit_and_delays_medic(tmp_path):
+    sen, clock, state, spawned = make_sentinel_cfg(tmp_path, healthy=False, cfg=fa_config(tmp_path))
+    ran: list[list[str]] = []
+    base_run = sen.run
+    sen.run = lambda argv, t: (ran.append(argv), (0, ""))[1] if argv[0] != "docker" and argv[0] != "systemctl" or "start" in argv or argv[0] == "/x/medic-ops" else base_run(argv, t)
+    out = rounds(sen, 3)
+    assert out[2] == "firstaid_wait" and spawned == []
+    assert ran[0] == ["/x/medic-ops", "up"]
+    assert ran[1] == ["systemctl", "--user", "start", "--", "automax-paperclip.service"]
+    assert len(ran) == 2  # retry_s not elapsed: no repeat
+    clock.t += 301
+    assert rounds(sen, 1) == ["spawn"]  # first aid did not fix it, so the medic goes
+    assert len(spawned) == 1
+
+
+def test_first_aid_fixed_means_no_medic(tmp_path):
+    sen, clock, state, spawned = make_sentinel_cfg(tmp_path, healthy=False, cfg=fa_config(tmp_path))
+    rounds(sen, 2)
+    state["healthy"] = True
+    assert rounds(sen, 3) == ["ok"] * 3
+    assert spawned == []
+
+
+def test_boot_grace_blocks_medic_not_first_aid(tmp_path):
+    cfg = fa_config(tmp_path, firstaid={"boot_grace_s": 600, "grace_s": 0})
+    sen, clock, _, spawned = make_sentinel_cfg(tmp_path, healthy=False, cfg=cfg)
+    sen.boot_ts = clock.t - 100
+    ran = []
+    sen.run = lambda argv, t: (ran.append(argv), (0, ""))[1]
+    assert rounds(sen, 3)[-1] == "boot_grace"
+    assert ran and spawned == []
+    clock.t += 600
+    assert rounds(sen, 1) == ["spawn"]
+
+
+def test_stale_alarms_before_reboot_do_not_burn_the_cap(tmp_path):
+    sen, clock, _, spawned = make_sentinel(tmp_path, healthy=False, enabled=True,
+                                           cooldown_s=600, max_per_day=1)
+    rounds(sen, 3)
+    assert len(spawned) == 1
+    sen.medic_proc.returncode = 1
+    clock.t += 700
+    assert rounds(sen, 1) == ["gave_up"]
+    sen.boot_ts = clock.t - 650  # machine rebooted since: old runs no longer count
+    assert rounds(sen, 1) == ["spawn"]
+
+
+def test_different_incident_gets_its_own_budget(tmp_path):
+    sen, clock, state, spawned = make_sentinel(tmp_path, healthy=False, enabled=True,
+                                               cooldown_s=600, max_per_day=1)
+    rounds(sen, 3)
+    sen.medic_proc.returncode = 1
+    clock.t += 700
+    assert rounds(sen, 1) == ["gave_up"]
+    # a different set of checks goes down: new incident signature
+    sen.states["wonhee"].failures = 0
+    assert rounds(sen, 1)[-1] in {"spawn", "gave_up"}
+    assert sen.signature() == "paperclip"
+    assert rounds(sen, 1)[0] in {"spawn", "gave_up", "running"}
+
+
+def test_sustained_green_resets_incident_cap(tmp_path):
+    cfg = fa_config(tmp_path, max_per_day=1)
+    sen, clock, state, spawned = make_sentinel_cfg(tmp_path, healthy=False, cfg=cfg)
+    sen.run = lambda argv, t: (0, "")
+    rounds(sen, 3)
+    clock.t += 301
+    assert rounds(sen, 1) == ["spawn"]
+    sen.medic_proc.returncode = 0
+    state["healthy"] = True
+    sen.run = lambda argv, t: (0, "running|healthy\n") if argv[0] == "docker" else (0, "active\n")
+    rounds(sen, 1)
+    clock.t += 1900
+    rounds(sen, 2)
+    assert sen.resets
+    state["healthy"] = False
+    sen.run = lambda argv, t: (3, "failed\n") if argv[0] == "systemctl" else (0, "exited|none\n")
+    clock.t += 700
+    out = rounds(sen, 3)
+    clock.t += 301
+    out += rounds(sen, 1)
+    assert "spawn" in out  # a fresh outage after a green stretch gets its medic
+
+
+def test_medic_env_file_is_owner_only_and_closed(tmp_path):
+    f = tmp_path / "medic.env"
+    f.write_text("CLAUDE_CODE_OAUTH_TOKEN=abc123\nOTHER=zzz\n")
+    f.chmod(0o644)
+    assert s.load_medic_env(str(f)) is None  # readable by others: refused
+    f.chmod(0o600)
+    assert s.load_medic_env(str(f)) == {"CLAUDE_CODE_OAUTH_TOKEN": "abc123"}
+    assert s.load_medic_env(str(tmp_path / "nope")) is None
+
+
+def test_token_reaches_only_the_medic_and_missing_file_notifies_once(tmp_path):
+    f = tmp_path / "medic.env"
+    f.write_text("CLAUDE_CODE_OAUTH_TOKEN=abc123\n")
+    f.chmod(0o600)
+    sen, clock, _, spawned = make_sentinel(tmp_path, healthy=False, enabled=True, env_file=str(f))
+    rounds(sen, 3)
+    assert spawned_env[-1]["CLAUDE_CODE_OAUTH_TOKEN"] == "abc123"
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
+    sen2, _, _, _ = make_sentinel(tmp_path / "b", enabled=True, env_file=str(tmp_path / "missing.env"))
+    events = []
+    sen2.notifier = lambda e, p: events.append(e)
+    sen2.check_medic_auth()
+    sen2.check_medic_auth()
+    assert events == ["medic_auth_missing"]

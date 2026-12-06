@@ -14,7 +14,13 @@ Security properties (see automax docs/SENTINEL.md for the threat model):
 - Probes keep only closed values (status codes, unit states, Docker states). No response
   body, header or log line is ever written to the incident file the medic reads.
 - The config file is the trust root: it must be ours and not group- or world-writable.
-- Cooldown, a daily cap counted from a ledger on disk, and one medic at a time.
+- Deterministic first aid before the medic: a check may name a fixed fix (start its own
+  systemd user unit, or run the one configured compose-up argv). No model, no free text.
+- Cooldown, a per-incident daily cap and a global ceiling counted from a ledger on disk
+  (a reboot or a sustained green period resets the per-incident count), a boot grace, and
+  one medic at a time.
+- The medic's long-lived login token lives in a separate owner-only env file and is passed
+  only into the medic's own process environment.
 """
 
 from __future__ import annotations
@@ -53,6 +59,8 @@ UNIT_STATES = {"active", "inactive", "failed", "activating", "deactivating", "re
 DOCKER_STATES = {"created", "running", "paused", "restarting", "removing", "exited", "dead"}
 DOCKER_HEALTH = {"starting", "healthy", "unhealthy", "none"}
 KINDS = {"http", "systemd_user", "docker", "heartbeat"}
+FIXES = {"start_unit", "compose_up"}
+MEDIC_ENV_KEYS = {"CLAUDE_CODE_OAUTH_TOKEN"}
 
 
 class ConfigError(ValueError):
@@ -72,6 +80,7 @@ class Check:
     unit: str = ""
     container: str = ""
     max_age_s: float = 0.0
+    fix: str = ""  # "" | "start_unit" (systemd_user checks) | "compose_up" (any check)
 
 
 @dataclass(frozen=True)
@@ -82,6 +91,18 @@ class MedicConfig:
     timeout_s: float = 1800.0
     cooldown_s: float = 3600.0
     max_per_day: int = 3
+    env_file: str = ""  # owner-only KEY=VALUE file, passed only into the medic's environment
+
+
+@dataclass(frozen=True)
+class FirstAidConfig:
+    compose_argv: tuple[str, ...] = ()
+    after_failures: int = 2      # rounds of failure before first aid starts
+    retry_s: float = 120.0       # spacing between attempts at the same fix
+    max_attempts: int = 5        # per check per outage; resets on recovery
+    grace_s: float = 300.0       # after the first attempt, wait this long before the medic
+    boot_grace_s: float = 600.0  # after boot: first aid only, no medic, nothing counted
+    green_reset_s: float = 1800.0  # all-critical-green this long resets the per-incident cap
 
 
 @dataclass(frozen=True)
@@ -93,6 +114,7 @@ class Config:
     socket_path: str = ""
     state_dir: str = ""
     notify_argv: tuple[str, ...] = ()
+    firstaid: FirstAidConfig = FirstAidConfig()
 
 
 def _require_safe_file(path: Path) -> None:
@@ -135,7 +157,7 @@ def _argv(value, where: str) -> tuple[str, ...]:
 
 
 def parse_config(data: dict) -> Config:
-    _expect(data, {"sentinel", "medic", "notify", "check"}, "top level")
+    _expect(data, {"sentinel", "medic", "notify", "check", "firstaid"}, "top level")
     top = data.get("sentinel", {})
     _expect(top, {"interval_s", "fail_after", "socket", "state_dir"}, "[sentinel]")
 
@@ -143,7 +165,7 @@ def parse_config(data: dict) -> Config:
     seen: set[str] = set()
     for i, raw in enumerate(data.get("check", [])):
         where = f"check[{i}]"
-        _expect(raw, {"name", "kind", "critical", "timeout_s", "url", "unit", "container", "max_age_s"}, where)
+        _expect(raw, {"name", "kind", "critical", "timeout_s", "url", "unit", "container", "max_age_s", "fix"}, where)
         name, kind = raw.get("name", ""), raw.get("kind", "")
         if not isinstance(name, str) or not NAME_RE.match(name):
             raise ConfigError(f"{where}.name must match {NAME_RE.pattern}")
@@ -155,7 +177,12 @@ def parse_config(data: dict) -> Config:
         critical = raw.get("critical", True)
         if not isinstance(critical, bool):
             raise ConfigError(f"{where}.critical must be true or false")
-        kw: dict = {"name": name, "kind": kind, "critical": critical,
+        fix = raw.get("fix", "")
+        if fix not in FIXES | {""}:
+            raise ConfigError(f"{where}.fix must be one of {sorted(FIXES)}")
+        if fix == "start_unit" and kind != "systemd_user":
+            raise ConfigError(f"{where}.fix start_unit needs kind systemd_user")
+        kw: dict = {"name": name, "kind": kind, "critical": critical, "fix": fix,
                     "timeout_s": _num(raw.get("timeout_s", 5), f"{where}.timeout_s", 0.5, 60)}
         if kind == "http":
             url = raw.get("url", "")
@@ -178,8 +205,27 @@ def parse_config(data: dict) -> Config:
     if not checks:
         raise ConfigError("at least one [[check]] is required")
 
+    fa = data.get("firstaid", {})
+    _expect(fa, {"compose_argv", "after_failures", "retry_s", "max_attempts", "grace_s",
+                 "boot_grace_s", "green_reset_s"}, "[firstaid]")
+    after = fa.get("after_failures", 2)
+    attempts = fa.get("max_attempts", 5)
+    for key, val in (("after_failures", after), ("max_attempts", attempts)):
+        if isinstance(val, bool) or not isinstance(val, int) or not 1 <= val <= 60:
+            raise ConfigError(f"[firstaid].{key} must be an integer from 1 to 60")
+    firstaid = FirstAidConfig(
+        compose_argv=_argv(fa["compose_argv"], "[firstaid].compose_argv") if "compose_argv" in fa else (),
+        after_failures=after, max_attempts=attempts,
+        retry_s=_num(fa.get("retry_s", 120), "[firstaid].retry_s", 10, DAY_S),
+        grace_s=_num(fa.get("grace_s", 300), "[firstaid].grace_s", 0, DAY_S),
+        boot_grace_s=_num(fa.get("boot_grace_s", 600), "[firstaid].boot_grace_s", 0, DAY_S),
+        green_reset_s=_num(fa.get("green_reset_s", 1800), "[firstaid].green_reset_s", 60, 7 * DAY_S),
+    )
+    if any(c.fix == "compose_up" for c in checks) and not firstaid.compose_argv:
+        raise ConfigError("fix compose_up needs [firstaid].compose_argv")
+
     m = data.get("medic", {})
-    _expect(m, {"enabled", "argv", "cwd", "timeout_s", "cooldown_s", "max_per_day"}, "[medic]")
+    _expect(m, {"enabled", "argv", "cwd", "timeout_s", "cooldown_s", "max_per_day", "env_file"}, "[medic]")
     enabled = m.get("enabled", False)
     if not isinstance(enabled, bool):
         raise ConfigError("[medic].enabled must be true or false")
@@ -189,6 +235,9 @@ def parse_config(data: dict) -> Config:
     cwd = m.get("cwd", "")
     if not isinstance(cwd, str) or (cwd and not os.path.isabs(os.path.expanduser(cwd))):
         raise ConfigError("[medic].cwd must be an absolute path")
+    env_file = m.get("env_file", "")
+    if not isinstance(env_file, str) or (env_file and not os.path.isabs(os.path.expanduser(env_file))):
+        raise ConfigError("[medic].env_file must be an absolute path")
     max_per_day = m.get("max_per_day", 3)
     if isinstance(max_per_day, bool) or not isinstance(max_per_day, int) or not 0 <= max_per_day <= 24:
         raise ConfigError("[medic].max_per_day must be an integer from 0 to 24")
@@ -196,7 +245,7 @@ def parse_config(data: dict) -> Config:
         enabled=enabled, argv=argv, cwd=os.path.expanduser(cwd),
         timeout_s=_num(m.get("timeout_s", 1800), "[medic].timeout_s", 60, 4 * 3600),
         cooldown_s=_num(m.get("cooldown_s", 3600), "[medic].cooldown_s", 300, 7 * DAY_S),
-        max_per_day=max_per_day,
+        max_per_day=max_per_day, env_file=os.path.expanduser(env_file),
     )
 
     n = data.get("notify", {})
@@ -217,7 +266,7 @@ def parse_config(data: dict) -> Config:
         fail_after=fail_after,
         socket_path=os.path.expanduser(top.get("socket") or f"{runtime}/moeka-sentinel/sock"),
         state_dir=os.path.expanduser(top.get("state_dir") or "~/.local/state/moeka-sentinel"),
-        notify_argv=notify_argv,
+        notify_argv=notify_argv, firstaid=firstaid,
     )
 
 
@@ -229,6 +278,31 @@ def load_config(path: Path) -> Config:
         except tomllib.TOMLDecodeError as exc:
             raise ConfigError(f"config is not valid TOML: {exc}") from exc
     return parse_config(data)
+
+
+def load_medic_env(path: str) -> dict[str, str] | None:
+    """Read the medic's own secrets file. None if absent or unsafe; never logs values.
+
+    Only keys in MEDIC_ENV_KEYS are taken. The file must be ours and not group/other
+    accessible, like the config.
+    """
+    if not path:
+        return {}
+    try:
+        st = os.stat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            return None
+        text = Path(path).read_text()
+    except OSError:
+        return None
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        key, sep, val = line.strip().partition("=")
+        key = key.removeprefix("export ").strip()
+        val = val.strip().strip("'\"")
+        if sep and key in MEDIC_ENV_KEYS and val and "\x00" not in val and "\n" not in val:
+            out[key] = val
+    return out or None
 
 
 # --------------------------------------------------------------------------- probes
@@ -306,6 +380,9 @@ class CheckState:
     last_ok: float | None = None
     down_since: float | None = None
     heartbeat: float | None = None
+    fix_attempts: int = 0
+    fix_first: float | None = None
+    fix_last: float = 0.0
 
 
 @dataclass
@@ -314,7 +391,14 @@ class Sentinel:
     clock: Callable[[], float] = time.time
     run: Runner = run_cmd
     http: Callable[[Check], tuple[bool, str]] = probe_http
-    spawn: Callable[[list[str], str, Path], subprocess.Popen] | None = None
+    spawn: Callable[..., subprocess.Popen] | None = None
+    uptime: Callable[[], float] = field(default=lambda: _read_uptime())
+    fix_async: bool = True
+    boot_ts: float = 0.0
+    sigs: dict[float, str] = field(default_factory=dict)
+    resets: list[float] = field(default_factory=list)
+    green_since: float | None = None
+    auth_warned: bool = False
     states: dict[str, CheckState] = field(default_factory=dict)
     medic_proc: subprocess.Popen | None = None
     medic_started: float = 0.0
@@ -332,6 +416,7 @@ class Sentinel:
         self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self.state_dir, 0o700)
         (self.state_dir / "incidents").mkdir(exist_ok=True, mode=0o700)
+        self.boot_ts = self.clock() - self.uptime()
         self.spawns = self._load_ledger()
         if self.spawn is None:
             self.spawn = _spawn_medic
@@ -347,19 +432,40 @@ class Sentinel:
         if path.exists():
             for line in path.read_text().splitlines():
                 try:
-                    ts = float(json.loads(line)["started"])
-                except (ValueError, KeyError, TypeError):
+                    row = json.loads(line)
+                    if "reset" in row:
+                        self.resets.append(float(row["reset"]))
+                        continue
+                    ts = float(row["started"])
+                    sig = row.get("sig", "")
+                except (ValueError, KeyError, TypeError, AttributeError):
                     continue
                 out.append(ts)
+                self.sigs[ts] = sig if isinstance(sig, str) else ""
         return out
 
-    def _append_ledger(self, ts: float, incident: Path) -> None:
+    def _append_row(self, row: dict) -> None:
         path = self.state_dir / "medic-ledger.jsonl"
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         with os.fdopen(fd, "a") as fh:
-            fh.write(json.dumps({"started": ts, "incident": incident.name}) + "\n")
+            fh.write(json.dumps(row) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
+
+    def _append_ledger(self, ts: float, incident: Path, sig: str) -> None:
+        self.sigs[ts] = sig
+        self._append_row({"started": ts, "incident": incident.name, "sig": sig})
+
+    def signature(self) -> str:
+        """The set of critical checks that are down: one incident shape."""
+        return ",".join(sorted(c.name for c in self.down_critical()))
+
+    def _counted(self, now: float, sig: str | None) -> int:
+        """Medic runs that count against the cap: last 24 h, since boot, and (per incident)
+        since the last sustained-green reset. Stale alarms from before a reboot or a
+        recovery cannot block a new outage."""
+        floor = max([now - DAY_S, self.boot_ts] + ([max(self.resets)] if sig is not None and self.resets else []))
+        return len([t for t in self.spawns if t >= floor and (sig is None or self.sigs.get(t, "") == sig)])
 
     # probes ------------------------------------------------------------------
     def probe(self, check: Check) -> tuple[bool, str]:
@@ -387,6 +493,7 @@ class Sentinel:
                     if st.down_since is not None:
                         log.info("event=recovered check=%s", check.name)
                     st.failures, st.last_ok, st.down_since = 0, now, None
+                    st.fix_attempts, st.fix_first, st.fix_last = 0, None, 0.0
                 else:
                     st.failures += 1
                     if st.failures == self.config.fail_after:
@@ -417,14 +524,33 @@ class Sentinel:
 
     def decide(self) -> str:
         """One of: ok, running, cooldown, would_spawn, spawn, gave_up."""
-        if not self.down_critical():
+        now = self.clock()
+        down = self.down_critical()
+        if not down:
             self.gave_up_notified = False
+            if self.green_since is None:
+                self.green_since = now
+            elif now - self.green_since >= self.config.firstaid.green_reset_s and (
+                    not self.resets or max(self.resets) < self.green_since) and self.spawns:
+                self.resets.append(now)
+                self._append_row({"reset": now})
+                log.info("event=cap_reset reason=sustained_green")
             return "ok"
+        self.green_since = None
         if self.medic_running():
             return "running"
-        now = self.clock()
-        recent = [t for t in self.spawns if now - t < DAY_S]
-        if len(recent) >= self.config.medic.max_per_day:
+        fa = self.config.firstaid
+        if now - self.boot_ts < fa.boot_grace_s:
+            return "boot_grace"
+        # first aid gets a grace period to work before the medic is spent on it
+        waiting = [c for c in down if c.fix and self.states[c.name].fix_first is not None
+                   and self.states[c.name].fix_attempts <= fa.max_attempts
+                   and now - self.states[c.name].fix_first < fa.grace_s]
+        if waiting and len(waiting) == len(down):
+            return "firstaid_wait"
+        sig = self.signature()
+        if (self._counted(now, sig) >= self.config.medic.max_per_day
+                or self._counted(now, None) >= 2 * self.config.medic.max_per_day):
             return "gave_up"
         if self.spawns and now - max(self.spawns) < self.config.medic.cooldown_s:
             return "cooldown"
@@ -452,6 +578,7 @@ class Sentinel:
     def act(self) -> str:
         with self.lock:
             self.reap_medic()
+            self.first_aid()
             decision = self.decide()
             if self.awaiting_outcome and decision != "running":
                 self.awaiting_outcome = False
@@ -460,15 +587,16 @@ class Sentinel:
                 incident = self.write_incident()
                 argv = [a.replace("{incident}", str(incident)) for a in self.config.medic.argv]
                 log_path = self.state_dir / f"medic-{incident.stem}.log"
+                env = self._medic_env()
                 try:
-                    self.medic_proc = self.spawn(argv, self.config.medic.cwd, log_path)
+                    self.medic_proc = self.spawn(argv, self.config.medic.cwd, log_path, env)
                 except OSError:
                     log.error("event=medic_spawn_failed")
                     return "spawn_failed"
                 now = self.clock()
                 self.medic_started = now
                 self.spawns.append(now)
-                self._append_ledger(now, incident)
+                self._append_ledger(now, incident, self.signature())
                 log.warning("event=medic_started pid=%s incident=%s", self.medic_proc.pid, incident.name)
                 self._notify("medic_started", self.summary())
             elif decision == "would_spawn":
@@ -480,12 +608,80 @@ class Sentinel:
                 self._notify("gave_up", self.summary())
             return decision
 
+    def _medic_env(self) -> dict[str, str] | None:
+        """Environment for the medic only: ours plus its own token file. None = inherit."""
+        path = self.config.medic.env_file
+        if not path:
+            return None
+        extra = load_medic_env(path)
+        if extra is None:
+            log.warning("event=medic_auth_missing")
+            self.warn_auth()
+            return None
+        return {**os.environ, **extra}
+
+    def warn_auth(self) -> None:
+        if not self.auth_warned:
+            self.auth_warned = True
+            self._notify("medic_auth_missing", {})
+
+    def check_medic_auth(self) -> None:
+        """At startup: warn (log and Telegram, once) when the medic's token file is unusable."""
+        m = self.config.medic
+        if m.enabled and m.env_file and load_medic_env(m.env_file) is None:
+            log.warning("event=medic_auth_missing")
+            self.warn_auth()
+
+    # first aid -----------------------------------------------------------------
+    def first_aid(self) -> list[list[str]]:
+        """Run the fixed, configured fixes for checks that stayed down. Returns argv lists.
+
+        compose_up runs first (Paperclip's database and tailnet sidecars are compose
+        services), then the unit starts. Never calls a model and never takes a request."""
+        fa = self.config.firstaid
+        now = self.clock()
+        plan: list[list[str]] = []
+        compose_done = False
+        due: list[Check] = []
+        for c in self.config.checks:
+            st = self.states[c.name]
+            if not c.fix or st.failures < fa.after_failures or st.fix_attempts >= fa.max_attempts:
+                continue
+            if st.fix_attempts and now - st.fix_last < fa.retry_s:
+                continue
+            due.append(c)
+        for c in sorted(due, key=lambda c: c.fix != "compose_up"):
+            st = self.states[c.name]
+            if c.fix == "compose_up":
+                if not compose_done:
+                    plan.append(list(fa.compose_argv))
+                    compose_done = True
+            elif c.fix == "start_unit":
+                plan.append(["systemctl", "--user", "start", "--", c.unit])
+            st.fix_attempts += 1
+            st.fix_last = now
+            if st.fix_first is None:
+                st.fix_first = now
+        if plan:
+            log.warning("event=first_aid checks=%s", ",".join(c.name for c in due))
+            if self.fix_async:
+                threading.Thread(target=self._run_plan, args=(plan,), daemon=True).start()
+            else:
+                self._run_plan(plan)
+        return plan
+
+    def _run_plan(self, plan: list[list[str]]) -> None:
+        for argv in plan:
+            rc, _ = self.run(argv, 600.0)
+            log.info("event=first_aid_ran cmd=%s code=%s", Path(argv[0]).name, rc)
+        self.wake.set()  # re-probe soon to see whether it worked
+
     def summary(self) -> dict:
         """Closed facts only: configured check names and enum details."""
         down = [{"name": c.name, "detail": self.states[c.name].detail} for c in self.down_critical()]
         now = self.clock()
         return {"down": down, "medics_left_today": max(
-            0, self.config.medic.max_per_day - len([t for t in self.spawns if now - t < DAY_S]))}
+            0, self.config.medic.max_per_day - self._counted(now, self.signature()))}
 
     def _notify(self, event: str, facts: dict) -> None:
         """Tell the owner, off the loop thread, so a slow notifier never delays probes."""
@@ -550,7 +746,7 @@ class Sentinel:
                            for c in self.config.checks},
                 "medic": {"enabled": self.config.medic.enabled, "running": self.medic_running(),
                           "left_today": max(0, self.config.medic.max_per_day
-                                            - len([t for t in self.spawns if now - t < DAY_S]))},
+                                            - self._counted(now, self.signature()))},
             }
 
     # loop --------------------------------------------------------------------
@@ -565,11 +761,19 @@ class Sentinel:
                 log.info("event=leaving_medic_running pid=%s", self.medic_proc.pid)
 
 
-def _spawn_medic(argv: list[str], cwd: str, log_path: Path) -> subprocess.Popen:
+def _read_uptime() -> float:
+    try:
+        return float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 1e9  # unknown: assume long up, so the medic is not held back
+
+
+def _spawn_medic(argv: list[str], cwd: str, log_path: Path,
+                 env: dict[str, str] | None = None) -> subprocess.Popen:
     fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
         return subprocess.Popen(argv, cwd=cwd or None, stdin=subprocess.DEVNULL, stdout=fd,
-                                stderr=subprocess.STDOUT, start_new_session=True)
+                                stderr=subprocess.STDOUT, start_new_session=True, env=env)
     finally:
         os.close(fd)
 
@@ -714,6 +918,7 @@ def main(argv: list[str] | None = None) -> int:
     server = threading.Thread(target=serve, args=(sentinel, Path(config.socket_path), stop), daemon=True)
     server.start()
     log.info("event=started checks=%d medic_enabled=%s", len(config.checks), config.medic.enabled)
+    sentinel.check_medic_auth()
     sentinel.run_forever(stop)
     server.join(timeout=3)
     return 0
