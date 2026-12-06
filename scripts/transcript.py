@@ -22,6 +22,22 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 
+def _bind_repo_tests_package() -> None:
+    """``tests`` is a namespace package; a site-packages ``tests`` (linkpreview, via the WhatsApp
+    channel's neonize) would shadow it. Same fix as the root conftest."""
+    import importlib.machinery
+    import importlib.util
+
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    spec = importlib.machinery.ModuleSpec("tests", None, is_package=True)
+    spec.submodule_search_locations = [str(REPO / "tests")]
+    sys.modules["tests"] = importlib.util.module_from_spec(spec)
+
+
+_bind_repo_tests_package()
+
+
 def _isolate(root: Path) -> None:
     """Throwaway HOME and session dirs, mirroring the root conftest's isolation."""
     home = root / "home"

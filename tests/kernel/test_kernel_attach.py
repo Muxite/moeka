@@ -29,6 +29,12 @@ def _env(tmp_path: Path, state: str = "state", work: str = "work") -> Environmen
     )
 
 
+def _llm_requests(kernel: Kernel) -> int:
+    """Model calls, not counting the memory store's embedding side calls: with the vec extra
+    installed (CI uses --all-extras) ``store.add`` embeds locally and records a usage row."""
+    return kernel.usage.total().requests - kernel.usage.total(purpose="embedding").requests
+
+
 def _snapshot(*roots: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     for root in roots:
@@ -169,7 +175,7 @@ def test_read_only_attach_reads_everything_and_writes_nothing(tmp_path: Path) ->
             assert session.metadata["topic"] == "x"
             assert session.snapshot().key == "s1"
             assert ro.sessions.get("nope") is None
-            assert ro.usage.total().requests == 1
+            assert _llm_requests(ro) == 1
             assert ro.usage.totals() and ro.usage.records()
             assert ro.usage.loss()["write_dropped"] == 0
             assert ro.usage.budget() is None
@@ -216,7 +222,7 @@ def test_read_only_llm_calls_work(tmp_path: Path) -> None:
     with Kernel(_env(tmp_path), attach="read_only") as ro:
         ro.llm.register_provider("main", FakeProvider(default="pong"), MAIN)
         assert ro.llm.complete_sync("ping").text == "pong"
-        assert ro.usage.total().requests == 2
+        assert _llm_requests(ro) == 2
 
 
 def test_read_only_without_writer_then_writer_starts(tmp_path: Path) -> None:

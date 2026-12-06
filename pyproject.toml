@@ -241,6 +241,9 @@ ignore = ["E501"]
 #   (see .agent/gotchas.md, "Windows Compatibility").
 #   __init__.py exposes a lazy __getattr__ module map to keep import cost down.
 "nanobot/cli/commands.py" = ["E402"]
+# Held-out spec tests are written by a separate tester and kept verbatim; an import there can be the
+# assertion itself (a missing name must fail), so lint autofixes must not touch them.
+"tests/heldout/**" = ["I001", "F401", "E741", "N813", "N818"]
 "nanobot/__init__.py" = ["E402"]
 # Renaming the public exception FileSizeExceeded to satisfy N818's "...Error"
 # convention would be a breaking API change for anything that catches it.
