@@ -100,6 +100,26 @@ def _tool_name(tool: Any) -> str:
         return type(tool).__name__
 
 
+_MAX_JSON_DEPTH = 512
+
+
+def _nesting_exceeds(value: object, limit: int) -> bool:
+    """True when containers in *value* nest deeper than *limit* (iterative, no recursion)."""
+    stack: list[tuple[object, int]] = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, dict):
+            children: list[object] = list(cast("dict[object, object]", item).values())
+        elif isinstance(item, list):
+            children = list(cast("list[object]", item))
+        else:
+            continue
+        if depth > limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
+
+
 def _structured_value(result: Any) -> tuple[bool, Any]:
     """``(True, value)`` to validate, or ``(False, None)`` when the text is not JSON."""
     from nanobot.agent.tools.base import ToolResult
@@ -108,9 +128,15 @@ def _structured_value(result: Any) -> tuple[bool, Any]:
         value = result.structured
     elif isinstance(result, str):
         try:
-            return True, json.loads(result)
+            loaded = json.loads(result)
         except (TypeError, ValueError, RecursionError):
             return False, None
+        # Newer interpreters can parse far deeper nesting than older ones raise
+        # RecursionError on, so cap depth explicitly: the result is treated the
+        # same way on every Python version.
+        if _nesting_exceeds(loaded, _MAX_JSON_DEPTH):
+            return False, None
+        return True, loaded
     else:
         value = result
     dump = getattr(value, "model_dump", None)

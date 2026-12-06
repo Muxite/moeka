@@ -26,8 +26,10 @@ FAKE_NANOBOT = r"""#!/usr/bin/env bash
 log_dir="${FAKE_NANOBOT_LOG_DIR:?}"
 mkdir -p "$log_dir"
 printf '%s\n' "$$" >> "$log_dir/pids"
-printf '%s\0' "$@" > "$log_dir/argv.$$"
-env > "$log_dir/env.$$"
+# env first, argv last, each renamed into place: tests wait for argv.<pid> and then
+# read env.<pid>, so both must be complete by the time argv appears.
+env > "$log_dir/.env.$$.tmp" && mv "$log_dir/.env.$$.tmp" "$log_dir/env.$$"
+printf '%s\0' "$@" > "$log_dir/.argv.$$.tmp" && mv "$log_dir/.argv.$$.tmp" "$log_dir/argv.$$"
 if [[ "${FAKE_NANOBOT_IGNORE_TERM:-}" == "1" ]]; then
     trap '' TERM
 else
