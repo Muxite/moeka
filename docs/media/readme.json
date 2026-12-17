@@ -1,0 +1,85 @@
+{
+  "hero": {
+    "title": "moeka",
+    "value": "One assistant you keep talking to. It remembers what you want, hands the hard work to stronger agents, follows up and tells you when it is done, late or stuck.",
+    "proof": "10,656 tests",
+    "proof_label": "pytest --collect-only on main, core install · CI test suite green",
+    "kicker": "python agent runtime · self-hosted · mit",
+    "effect": "proj-moeka-traffic",
+    "seed": 5
+  },
+  "diagram": {
+    "title": "One request, end to end",
+    "note": "moeka keeps the intent and the record; workers do the technical work",
+    "hot_label": "your request until a delivered or failed record",
+    "zones": [
+      {
+        "label": "you",
+        "role": "io",
+        "modules": [
+          {
+            "label": "the owner",
+            "nodes": [
+              {"id": "you", "label": "you", "sub": "asks, approves, reverts", "shape": "pill", "role": "person", "hot": true}
+            ]
+          },
+          {
+            "label": "channels",
+            "nodes": [
+              {"id": "ch", "label": "WebUI, terminal", "sub": "Telegram, API"}
+            ]
+          }
+        ]
+      },
+      {
+        "label": "moeka",
+        "role": "core",
+        "modules": [
+          {
+            "label": "agent runtime",
+            "nodes": [
+              {"id": "loop", "label": "agent loop", "sub": "intent, context, tools", "shape": "hex", "role": "agent", "hot": true},
+              {"id": "mem", "label": "memory + sessions", "sub": "SQLite, Dream", "shape": "cyl", "role": "store"}
+            ]
+          },
+          {
+            "label": "owner controls",
+            "nodes": [
+              {"id": "job", "label": "job record", "sub": "/jobs, cost, delivery", "shape": "cyl", "role": "store", "hot": true},
+              {"id": "gate", "label": "access + revert", "sub": "file wall, /stable", "shape": "diamond", "role": "gate"}
+            ]
+          }
+        ]
+      },
+      {
+        "label": "workers",
+        "role": "external",
+        "modules": [
+          {
+            "label": "worker adapter",
+            "nodes": [
+              {"id": "cc", "label": "Claude Code, Codex", "sub": "start, follow up, stop", "shape": "cloud", "role": "external", "hot": true},
+              {"id": "wh", "label": "Wonhee bridge", "sub": "images, videos", "shape": "cloud", "role": "external"}
+            ]
+          },
+          {
+            "label": "models",
+            "nodes": [
+              {"id": "llm", "label": "providers", "sub": "hosted or local", "shape": "cloud", "role": "external"}
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      ["you", "ch"],
+      ["ch", "loop", "request", "hot"],
+      ["loop", "mem"],
+      ["loop", "job", "", "hot"],
+      ["job", "cc", "brief", "hot"],
+      ["job", "wh"],
+      ["loop", "llm"],
+      ["gate", "cc"]
+    ]
+  }
+}
