@@ -257,6 +257,70 @@ def test_no_hello_long_after_boot(tmp_path, monkeypatch):
     assert b.maybe_hello() is False and api.sent == []
 
 
+class FlakyBootApi(FakeApi):
+    """Early boot: the first calls of each listed method fail as if the network were not up yet."""
+
+    def __init__(self, fail: dict[str, int], stop: threading.Event, polls_before_stop: int = 3) -> None:
+        super().__init__()
+        self.fail = dict(fail)
+        self.stop = stop
+        self.polls = polls_before_stop
+
+    def call(self, method, params=None, timeout=20):
+        if self.fail.get(method, 0) > 0:
+            self.fail[method] -= 1
+            self.calls.append(method + "!")
+            raise m.TelegramError("network unreachable")
+        if method == "getUpdates":
+            self.calls.append(method)
+            self.polls -= 1
+            if self.polls <= 0:
+                self.stop.set()
+            return []
+        return super().call(method, params, timeout)
+
+
+class InstantStop(threading.Event):
+    """stop.wait() returns at once, so the boot retries run without real 30 s sleeps."""
+
+    def wait(self, timeout=None):
+        return self.is_set()
+
+
+def test_hello_not_lost_when_first_send_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(m, "read_uptime", lambda: 90.0)
+    monkeypatch.setattr(m, "read_boot_id", lambda: "boot-a")
+    api = FlakyBootApi({"sendMessage": 1}, threading.Event())
+    b = m.MedicBot(cfg(tmp_path), api, username="jifan_medic_bot", started=time.time())
+    assert b.maybe_hello() is False  # the send failed: no marker, try again
+    assert not (tmp_path / "state" / "hello-boot-id").exists()
+    assert b.maybe_hello() is True and len(api.sent) == 1
+    assert b.maybe_hello() is False
+
+
+def test_serve_boot_path_says_hello_once(tmp_path, monkeypatch):
+    """The reboot test without a reboot: token present, network down for the first calls,
+    then up. The owner gets exactly one hello; a bot restart in the same boot stays quiet."""
+    monkeypatch.setattr(m, "read_uptime", lambda: 45.0)
+    monkeypatch.setattr(m, "read_boot_id", lambda: "boot-z")
+    tok = tmp_path / "tok.env"
+    tok.write_text(f"MEDIC_TELEGRAM_TOKEN={TOKEN}\n")
+    os.chmod(tok, 0o600)
+    c = cfg(tmp_path)
+
+    stop = InstantStop()
+    api = FlakyBootApi({"getMe": 3, "sendMessage": 1, "getUpdates": 1}, stop, polls_before_stop=3)
+    assert m.serve(c, stop, api=api) == 0
+    assert api.calls.count("getMe!") == 3  # waited out the dead network instead of exiting
+    assert len(api.sent) == 1 and "booted" in api.sent[0] and "/status" in api.sent[0]
+    assert (tmp_path / "state" / "hello-boot-id").read_text().strip() == "boot-z"
+
+    stop2 = InstantStop()
+    api2 = FlakyBootApi({}, stop2, polls_before_stop=2)
+    assert m.serve(c, stop2, api=api2) == 0
+    assert api2.sent == []  # same boot: no second hello
+
+
 # --------------------------------------------------------------------------- end to end, fake Telegram
 
 

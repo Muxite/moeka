@@ -393,15 +393,18 @@ class MedicBot:
     current: str = ""
     started: float = 0.0
     threads: list[threading.Thread] = field(default_factory=list)
+    hello_done: bool = False  # the boot hello went out, or needs no retry
 
     # --- sending
 
-    def say(self, text: str) -> None:
+    def say(self, text: str) -> bool:
         try:
             self.api.call("sendMessage", {"chat_id": self.config.owner_id, "text": text,
                                           "disable_web_page_preview": True})
         except TelegramError as exc:
             log.warning("event=send_failed reason=%s", exc)
+            return False
+        return True
 
     def help_text(self) -> str:
         lines = ["Medic bot on this host. Commands:"]
@@ -499,21 +502,30 @@ class MedicBot:
     # --- boot hello
 
     def maybe_hello(self) -> bool:
-        """Once per boot, if we started soon after it: tell the owner the host is back."""
+        """Once per boot, if we started soon after it: tell the owner the host is back.
+
+        Sets hello_done unless the send failed, so the poll loop retries only a hello that did not go out."""
         if not self.config.hello_on_boot:
+            self.hello_done = True
             return False
         up = read_uptime()
         if up > self.config.boot_window_s:
+            self.hello_done = True
             return False
         boot_id = read_boot_id()
         state = Path(self.config.state_dir)
         state.mkdir(parents=True, exist_ok=True, mode=0o700)
         marker = state / "hello-boot-id"
         if boot_id and marker.exists() and marker.read_text().strip() == boot_id:
+            self.hello_done = True
             return False
         booted = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(time.time() - up))
-        self.say(f"Host booted at {booted} and the medic bot is up. "
-                 + " ".join(f"/{c.name}" for c in self.config.commands) + " /help")
+        # Early boot networks are flaky: only a hello that went out counts, so a failed send is retried
+        # from the poll loop (still inside the boot window) instead of being marked as said.
+        if not self.say(f"Host booted at {booted} and the medic bot is up. "
+                        + " ".join(f"/{c.name}" for c in self.config.commands) + " /help"):
+            return False
+        self.hello_done = True
         if boot_id:
             marker.write_text(boot_id)
         return True
@@ -529,6 +541,8 @@ class MedicBot:
                                                        "allowed_updates": ["message"]},
                                         timeout=self.config.poll_timeout_s + 15)
                 backoff = 1.0
+                if not self.hello_done:
+                    self.maybe_hello()
             except TelegramError as exc:
                 log.warning("event=poll_failed reason=%s", exc)
                 # 401/404: bad token. 409: someone else polls this token. Both need a human.
