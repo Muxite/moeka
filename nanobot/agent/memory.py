@@ -911,11 +911,21 @@ class MemoryStore:
             len(messages),
             len(chunks),
         )
-        checkpoint = self._normalize_history_entry(
-            f"[RAW] {len(messages)} messages\n{formatted}",
+        return self._normalize_history_entry(
+            self._newest_raw(len(messages), formatted, limit),
             max_chars=limit,
         )
-        return checkpoint
+
+    @staticmethod
+    def _newest_raw(count: int, formatted: str, limit: int) -> str:
+        """A raw checkpoint within *limit*. When it can't hold everything, the newest text stays:
+        the checkpoint replaces the replayed history, so cutting the end would drop the open work."""
+        text = f"[RAW] {count} messages\n{formatted}"
+        if len(text) <= limit:
+            return text
+        head = f"[RAW] {count} messages (older part left out here, kept in the history log)\n"
+        room = limit - len(head)
+        return head + formatted[-room:] if room > 0 else text[-limit:]
 
     def _build_raw_checkpoint(
         self,
@@ -925,9 +935,10 @@ class MemoryStore:
     ) -> str:
         """Build the same bounded checkpoint as :meth:`raw_archive` without writing it."""
         limit = max_chars if max_chars is not None else _RAW_ARCHIVE_MAX_CHARS
-        checkpoint = (
-            f"[RAW] {len(messages)} messages\n"
-            f"{self._format_messages(public_history_messages(messages))}"
+        checkpoint = self._newest_raw(
+            len(messages),
+            strip_think(self._format_messages(public_history_messages(messages))),
+            limit,
         )
         return self._normalize_history_entry(checkpoint, max_chars=limit)
 
@@ -1132,8 +1143,10 @@ class MemoryArchiver:
                 return raw_fallback()
             call_tools = []
         else:
+            from nanobot.agent.context_governance import ContextGovernor
+
             request_messages = [
-                *[dict(message) for message in history],
+                *ContextGovernor.repair_transcript([dict(message) for message in history]),
                 prompt_message,
             ]
         if input_token_budget is not None and provider_context is None:

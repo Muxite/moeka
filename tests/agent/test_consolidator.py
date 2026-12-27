@@ -1020,6 +1020,37 @@ class TestCompactIdleSession:
         )
 
     @pytest.mark.asyncio
+    async def test_idle_compaction_repairs_a_tool_call_without_result(
+        self, real_consolidator, mock_provider, runtime
+    ):
+        """An interrupted turn leaves a call without its result; strict providers reject that with a 400."""
+        mock_provider.chat_stream_with_retry.return_value = LLMResponse(content="summary", tool_calls=[])
+        real_consolidator._build_messages.side_effect = lambda **kw: list(kw["history"])
+        sessions = real_consolidator.sessions
+        session = sessions.get_or_create("cli:interrupted")
+        session.add_message("user", "look it up")
+        session.add_message("assistant", "", tool_calls=[
+            {"id": "call_lost", "type": "function", "function": {"name": "exec", "arguments": "{}"}},
+        ])
+        session.add_message("user", "never mind")
+        session.add_message("assistant", "ok")
+        sessions.save(session)
+
+        await real_consolidator.compact_idle_session("cli:interrupted", runtime=runtime)
+
+        sent = mock_provider.chat_stream_with_retry.call_args.kwargs["messages"]
+        calls = {c["id"] for m in sent for c in m.get("tool_calls") or []}
+        assert calls == {m["tool_call_id"] for m in sent if m.get("role") == "tool"}
+
+    def test_raw_checkpoint_keeps_the_newest_text(self, store):
+        messages = [{"role": "user", "content": f"message {i} " + "x" * 200} for i in range(200)]
+        checkpoint = store.raw_archive(messages, max_chars=5_000)
+        assert len(checkpoint) <= 5_000
+        assert "message 199" in checkpoint and "message 0 " not in checkpoint
+        logged = "\n".join(e["content"] for e in store.read_unprocessed_history(since_cursor=0))
+        assert "message 0 " in logged and "message 199" in logged
+
+    @pytest.mark.asyncio
     async def test_raw_dumps_full_archive_batch_on_llm_failure(
         self, real_consolidator, mock_provider, store, runtime
     ):

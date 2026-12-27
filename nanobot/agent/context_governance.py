@@ -327,11 +327,19 @@ class ContextGovernor:
         config: ContextGovernanceConfig,
         messages: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        updated = self.strip_placeholder_assistant_messages(messages)
-        updated = self.strip_malformed_tool_calls(updated)
-        updated = self.drop_orphan_tool_results(updated)
-        updated = self.backfill_missing_tool_results(updated)
-        return self.apply_tool_result_budget(config, updated)
+        return self.apply_tool_result_budget(config, self.repair_transcript(messages))
+
+    @classmethod
+    def repair_transcript(cls, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Make a transcript acceptable to strict providers: every tool call gets one result.
+
+        An interrupted turn leaves a call without its result. Every path that replays
+        history to a provider needs this, not only a normal turn.
+        """
+        updated = cls.strip_placeholder_assistant_messages(messages)
+        updated = cls.strip_malformed_tool_calls(updated)
+        updated = cls.drop_orphan_tool_results(updated)
+        return cls.backfill_missing_tool_results(updated)
 
     def fit_to_budget(
         self,
