@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""history-limits: stop the chat bot from re-sending an endless history with every message. Restarts the bot.
+
+    history-limits plan            # what would change; touches nothing
+    history-limits apply           # back up config + chats, take the tested code, set the limits, restart, check
+    history-limits undo BACKUP     # config back, restart (the code stays: it only acts when the limits are on)
+
+Limits: a chat idle for 15 minutes is summarised, and no call sends more than the window minus the reply. The full
+transcript stays stored. If the bot is not healthy after the restart, apply undoes itself.
+"""
+import json
+import os
+import pathlib
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+
+HOME = pathlib.Path(os.environ.get("MOEKA_WORKSPACE", pathlib.Path.home() / ".nanobot"))
+REPO = pathlib.Path(os.environ.get("MOEKA_REPO", pathlib.Path.home() / "projects/moeka"))
+BACKUPS = pathlib.Path(os.environ.get("MOEKA_BACKUPS", pathlib.Path.home() / ".local/share/moeka/backups"))   # not in a git folder
+UNIT, BRANCH = "moeka.service", "origin/fix-idle-compaction"
+IDLE_MIN, WINDOW = 15, 128_000
+
+
+def run(*cmd):
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def limited(cfg):
+    d = cfg["agents"]["defaults"]
+    d["idleCompactAfterMinutes"] = IDLE_MIN
+    d["contextWindowTokens"] = min(WINDOW, d.get("contextWindowTokens") or WINDOW)
+    preset = cfg.get("modelPresets", {}).get(d.get("modelPreset"))
+    if preset:
+        preset["contextWindowTokens"] = min(WINDOW, preset.get("contextWindowTokens") or WINDOW)
+    return cfg
+
+
+def write(path, text):
+    tmp = path.with_name(path.name + ".new")
+    tmp.touch(mode=0o600)
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
+def backup():
+    dest = BACKUPS / time.strftime("history-limits-%Y%m%dT%H%M%S")
+    dest.mkdir(parents=True, mode=0o700)
+    shutil.copy2(HOME / "config.json", dest / "config.json")
+    for i, db in enumerate(sorted((HOME / "sessions").rglob("sessions.db"))):
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as src, sqlite3.connect(dest / f"sessions-{i}.db") as out:
+            src.backup(out)
+            if out.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                sys.exit("the chat backup is damaged; nothing was changed")
+    return dest
+
+
+def healthy(tries=int(os.environ.get("MOEKA_TRIES", "45"))):
+    gw = json.loads((HOME / "config.json").read_text()).get("gateway", {})
+    for _ in range(tries):
+        time.sleep(min(2, tries / 10))
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{gw.get('port', 18790)}/health", timeout=3) as r:
+                if r.status == 200:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def undo(dest):
+    write(HOME / "config.json", (pathlib.Path(dest) / "config.json").read_text())
+    run("systemctl", "--user", "restart", UNIT)
+    return healthy()
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if cmd == "plan":
+        d = json.loads((HOME / "config.json").read_text())["agents"]["defaults"]
+        print(f"idleCompactAfterMinutes {d.get('idleCompactAfterMinutes')} -> {IDLE_MIN}\n"
+              f"contextWindowTokens {d.get('contextWindowTokens')} -> {WINDOW} (and in the active preset)\n"
+              f"code: {run('git', '-C', str(REPO), 'log', '--oneline', 'HEAD..' + BRANCH) or 'already in'}\nrestart: {UNIT}")
+        return 0
+    if cmd == "undo" and len(argv) == 2:
+        return 0 if undo(argv[1]) else 1
+    if cmd != "apply":
+        print(__doc__)
+        return 2
+    dest = backup()
+    print("backup:", dest)
+    run("git", "-C", str(REPO), "fetch", "-q", "origin")
+    run("git", "-C", str(REPO), "merge", "--no-edit", BRANCH)
+    write(HOME / "config.json", json.dumps(limited(json.loads((HOME / "config.json").read_text())), indent=2, ensure_ascii=False) + "\n")
+    run("systemctl", "--user", "restart", UNIT)
+    if healthy():
+        print("done, the bot answers. Undo:", sys.argv[0], "undo", dest)
+        return 0
+    print("the bot did not come back; undoing.", "It is healthy again." if undo(dest) else "STILL DOWN: look at it now.")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
