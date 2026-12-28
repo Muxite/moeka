@@ -43,7 +43,7 @@ def bot(tmp_path):
     (home / "config.json").write_text(json.dumps(cfg))
     Health.config, Health.bad_after_limits = home / "config.json", False
     (bindir / "systemctl").write_text(f"#!/bin/sh\necho \"$@\" >> {tmp_path}/calls\n")
-    (bindir / "git").write_text(f"#!/bin/sh\necho git \"$@\" >> {tmp_path}/calls\n")
+    (bindir / "git").write_text(f"#!/bin/sh\necho git \"$@\" >> {tmp_path}/calls\ncase \"$*\" in *rev-list*) echo 0;; esac\n")
     for f in bindir.iterdir():
         f.chmod(0o755)
     env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "MOEKA_WORKSPACE": str(home), "MOEKA_REPO": str(repo),
@@ -102,28 +102,97 @@ def test_a_restart_that_never_works_says_so(bot):
     assert r.returncode == 1 and "STILL DOWN" in r.stdout and (home / "config.json").read_bytes() == before
 
 
-def test_code_that_does_not_merge_leaves_the_checkout_and_config_alone(bot):
+def commit(repo, name, text):
+    (repo / name).write_text(text + "\n")
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", text)
+
+
+def git(repo, *a):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def real(bot):
+    """The same bot with the real git: a clone, and an origin that also has the new code."""
     run, home, tmp = bot
-    before = (home / "config.json").read_bytes()
-    (tmp / "bin/git").unlink()      # the real git, on a repo where both sides changed the same line
+    (tmp / "bin/git").unlink()
+    far = tmp / "far"
+    far.mkdir()
+    git(far, "init", "-q", "-b", "main")
+    commit(far, "f", "base")
+    git(far, "checkout", "-qb", "fix-idle-compaction")
+    commit(far, "new_code", "new")
+    git(far, "checkout", "-q", "main")
+    git(tmp, "clone", "-q", str(far), "repo")
+    git(tmp / "repo", "config", "user.name", "t")
+    git(tmp / "repo", "config", "user.email", "t@t")
+    return run, home, tmp, tmp / "repo", (home / "config.json").read_bytes()
 
-    def git(*a):
-        ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
-        return subprocess.run(["git", *ident, *a], cwd=tmp / "repo", check=True, capture_output=True, text=True).stdout
 
-    (tmp / "repo").mkdir()
-    git("init", "-q", "-b", "main")
-    for branch, text in (("main", "base"), ("fix-idle-compaction", "theirs"), ("main", "ours")):
-        if text == "theirs":
-            git("checkout", "-qb", branch)
-        elif text == "ours":
-            git("checkout", "-q", "main")
-        (tmp / "repo/f").write_text(text + "\n")
-        git("add", "f")
-        git("commit", "-qm", text)
-    git("remote", "add", "origin", str(tmp / "repo"))
-    head = git("rev-parse", "HEAD")
+def test_new_code_that_stops_the_bot_goes_back_too(real, monkeypatch):
+    run, home, tmp, repo, before = real
+    old = git(repo, "rev-parse", "HEAD")
+
+    def do_get(self):
+        self.send_response(503 if (repo / "new_code").exists() else 200)
+        self.end_headers()
+
+    monkeypatch.setattr(Health, "do_GET", do_get)
+    r = run("apply")
+    assert r.returncode == 1 and "healthy again" in r.stdout, r.stdout + r.stderr
+    assert git(repo, "rev-parse", "HEAD") == old and not (repo / "new_code").exists() and git(repo, "status", "--porcelain") == ""
+    assert (home / "config.json").read_bytes() == before
+
+
+def test_undo_by_hand_takes_the_code_back_but_not_later_work(real):
+    run, home, tmp, repo, before = real
+    old = git(repo, "rev-parse", "HEAD")
+    assert run("apply").returncode == 0 and (repo / "new_code").exists()
+    bk = str(next((tmp / "bk").iterdir()))
+    commit(repo, "later", "later work")
+    r = run("undo", bk)
+    assert r.returncode == 0 and "moved on" in r.stdout and (repo / "later").exists()
+    git(repo, "reset", "-q", "--hard", "HEAD~1")
+    assert run("undo", bk).returncode == 0 and git(repo, "rev-parse", "HEAD") == old
+
+
+@pytest.mark.parametrize("how", ["unsaved changes", "not pushed"])
+def test_apply_stops_when_the_checkout_holds_other_work(real, how):
+    run, home, tmp, repo, before = real
+    (repo / "f").write_text("mine\n")
+    if how == "not pushed":
+        git(repo, "commit", "-qam", "mine")
+    head = git(repo, "rev-parse", "HEAD")
+    r = run("apply")
+    assert r.returncode != 0 and how in r.stderr and "nothing was changed" in r.stderr
+    assert git(repo, "rev-parse", "HEAD") == head and (repo / "f").read_text() == "mine\n"
+    assert (home / "config.json").read_bytes() == before and not (tmp / "bk").exists() and not (tmp / "calls").exists()
+
+
+def test_code_that_does_not_merge_leaves_the_checkout_and_config_alone(real):
+    run, home, tmp, repo, before = real
+    git(tmp / "far", "checkout", "-q", "fix-idle-compaction")
+    commit(tmp / "far", "f", "theirs")
+    git(tmp / "far", "checkout", "-q", "main")
+    commit(tmp / "far", "f", "ours")
+    git(repo, "pull", "-q")
+    head = git(repo, "rev-parse", "HEAD")
     r = run("apply")
     assert r.returncode != 0 and "nothing was changed" in r.stderr and "Traceback" not in r.stderr
-    assert git("rev-parse", "HEAD") == head and git("status", "--porcelain") == "" and (home / "config.json").read_bytes() == before
-    assert not (tmp / "calls").exists()
+    assert git(repo, "rev-parse", "HEAD") == head and git(repo, "status", "--porcelain") == ""
+    assert (home / "config.json").read_bytes() == before and not (tmp / "calls").exists()
+
+
+def test_the_backup_has_the_memory_and_only_our_old_copies_go(real):
+    run, home, tmp, repo, before = real
+    (home / "memory").mkdir()
+    (home / "memory/MEMORY.md").write_text("remember")
+    ours = [f"history-limits-2026010{i}T000000" for i in range(1, 5)]
+    for name in [*ours, "history-limits-by-hand", "other"]:
+        (tmp / "bk" / name).mkdir(parents=True)
+    assert run("apply").returncode == 0
+    left = {d.name for d in (tmp / "bk").iterdir()}
+    assert {"history-limits-by-hand", "other", *ours[2:]} < left and not left & set(ours[:2]) and len(left) == 5
+    assert (max(d for d in (tmp / "bk").iterdir() if d.name.startswith("history-limits-2")) / "memory/MEMORY.md").read_text() == "remember"

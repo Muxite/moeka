@@ -3,14 +3,20 @@
 
     history-limits plan            # what would change; touches nothing
     history-limits apply           # back up config + chats, take the tested code, set the limits, restart, check
-    history-limits undo BACKUP     # config back, restart (the code stays: it only acts when the limits are on)
+    history-limits undo BACKUP     # config and code back, restart
 
 Limits: a chat idle for 15 minutes is summarised, and no call sends more than the window minus the reply. The full
-transcript stays stored. If the bot is not healthy after the restart, apply undoes itself.
+transcript stays stored. The code that comes with it repairs a call that lost its result, and keeps the newest text when
+a summary fails. All compaction shares that code, so it also acts with the limits off.
+
+If the bot is not healthy after the restart, apply undoes itself: config and code go back, then a second restart.
+The backup holds config.json (it has keys in it), every sessions.db and the memory folder. Nothing else. It lies in a
+private folder outside git; the newest three stay, older ones that this tool made are removed.
 """
 import json
 import os
 import pathlib
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -23,6 +29,7 @@ REPO = pathlib.Path(os.environ.get("MOEKA_REPO", pathlib.Path.home() / "projects
 BACKUPS = pathlib.Path(os.environ.get("MOEKA_BACKUPS", pathlib.Path.home() / ".local/share/moeka/backups"))   # not in a git folder
 UNIT, BRANCH = "moeka.service", "origin/fix-idle-compaction"
 IDLE_MIN, WINDOW = 15, 128_000
+KEEP, MADE_HERE = 3, re.compile(r"history-limits-\d{8}T\d{6}")
 
 
 def run(*cmd):
@@ -50,12 +57,21 @@ def backup():
     dest = BACKUPS / time.strftime("history-limits-%Y%m%dT%H%M%S")
     dest.mkdir(parents=True, mode=0o700)
     shutil.copy2(HOME / "config.json", dest / "config.json")
+    if (HOME / "memory").is_dir():
+        shutil.copytree(HOME / "memory", dest / "memory")
     for i, db in enumerate(sorted((HOME / "sessions").rglob("sessions.db"))):
         with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as src, sqlite3.connect(dest / f"sessions-{i}.db") as out:
             src.backup(out)
             if out.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 sys.exit("the chat backup is damaged; nothing was changed")
+    mine = sorted(d for d in BACKUPS.iterdir() if MADE_HERE.fullmatch(d.name) and d.is_dir() and not d.is_symlink())
+    for old in mine[:-KEEP]:
+        shutil.rmtree(old)
     return dest
+
+
+def git(*args):
+    return run("git", "-C", str(REPO), *args)
 
 
 def healthy(tries=int(os.environ.get("MOEKA_TRIES", "45"))):
@@ -82,16 +98,35 @@ def comes_back():
 
 
 def undo(dest):
-    write(HOME / "config.json", (pathlib.Path(dest) / "config.json").read_text())
+    dest = pathlib.Path(dest)
+    write(HOME / "config.json", (dest / "config.json").read_text())
+    if (dest / "code.json").exists():
+        code = json.loads((dest / "code.json").read_text())
+        try:
+            if git("rev-parse", "HEAD") == code["new"]:
+                git("reset", "--keep", code["old"])
+            else:
+                print("the checkout has moved on since; its code stays as it is")
+        except subprocess.CalledProcessError as e:
+            print("the code could not be put back:", (e.stderr or "").strip()[:300])
     return comes_back()
 
 
-def take_code():
+def ready():
+    """The undo resets the checkout, so nothing of anyone else's may be in the way."""
+    if git("status", "--porcelain"):
+        sys.exit("the checkout has unsaved changes; nothing was changed")
+    if git("rev-list", "--count", "@{upstream}..HEAD") != "0":
+        sys.exit("the checkout has commits that are not pushed; nothing was changed")
+
+
+def take_code(dest):
     """Merge the tested code, or leave the checkout exactly as it was and say why."""
     try:
-        run("git", "-C", str(REPO), "fetch", "-q", "origin")
-        run("git", "-C", str(REPO), "merge-tree", "--write-tree", "HEAD", BRANCH)   # a conflict shows here, outside the checkout
-        run("git", "-C", str(REPO), "merge", "--no-edit", BRANCH)                    # refuses by itself over unsaved changes
+        old = git("rev-parse", "HEAD")
+        git("merge-tree", "--write-tree", "HEAD", BRANCH)      # a conflict shows here, outside the checkout
+        git("merge", "--no-edit", BRANCH)
+        (dest / "code.json").write_text(json.dumps({"old": old, "new": git("rev-parse", "HEAD")}))
     except subprocess.CalledProcessError as e:
         sys.exit(f"the code could not be taken, nothing was changed: {(e.stderr or e.stdout or '').strip()[:400]}")
 
@@ -109,9 +144,11 @@ def main(argv):
     if cmd != "apply":
         print(__doc__)
         return 2
+    git("fetch", "-q", "origin")
+    ready()
     dest = backup()
     print("backup:", dest)
-    take_code()
+    take_code(dest)
     write(HOME / "config.json", json.dumps(limited(json.loads((HOME / "config.json").read_text())), indent=2, ensure_ascii=False) + "\n")
     if comes_back():
         print("done, the bot answers. Undo:", sys.argv[0], "undo", dest)
