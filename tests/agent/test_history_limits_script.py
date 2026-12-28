@@ -194,5 +194,17 @@ def test_the_backup_has_the_memory_and_only_our_old_copies_go(real):
         (tmp / "bk" / name).mkdir(parents=True)
     assert run("apply").returncode == 0
     left = {d.name for d in (tmp / "bk").iterdir()}
-    assert {"history-limits-by-hand", "other", *ours[2:]} < left and not left & set(ours[:2]) and len(left) == 5
+    assert {"history-limits-by-hand", "other", ours[0], *ours[2:]} < left and ours[1] not in left and len(left) == 6
     assert (max(d for d in (tmp / "bk").iterdir() if d.name.startswith("history-limits-2")) / "memory/MEMORY.md").read_text() == "remember"
+
+
+def test_after_the_clock_went_back_the_new_backup_and_the_oldest_stay(real):
+    run, home, tmp, repo, before = real
+    ours = [f"history-limits-2999010{i}T000000" for i in range(1, 5)]
+    for name in ours:
+        (tmp / "bk" / name).mkdir(parents=True)
+    assert run("apply").returncode == 0
+    left = {d.name for d in (tmp / "bk").iterdir()}
+    new = left - set(ours)
+    assert len(new) == 1 and (tmp / "bk" / new.pop() / "config.json").exists()
+    assert left & set(ours) == {ours[0], *ours[2:]}
