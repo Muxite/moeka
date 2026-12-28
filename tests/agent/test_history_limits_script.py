@@ -6,6 +6,7 @@ import pathlib
 import sqlite3
 import subprocess
 import threading
+import types
 
 import pytest
 
@@ -198,13 +199,20 @@ def test_the_backup_has_the_memory_and_only_our_old_copies_go(real):
     assert (max(d for d in (tmp / "bk").iterdir() if d.name.startswith("history-limits-2")) / "memory/MEMORY.md").read_text() == "remember"
 
 
-def test_after_the_clock_went_back_the_new_backup_and_the_oldest_stay(real):
-    run, home, tmp, repo, before = real
-    ours = [f"history-limits-2999010{i}T000000" for i in range(1, 5)]
+def test_after_the_clock_went_back_the_oldest_and_the_last_ones_made_stay(tmp_path, monkeypatch):
+    tool = types.ModuleType("history_limits")
+    exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), tool.__dict__)
+    home, bk = tmp_path / "home", tmp_path / "bk"
+    (home / "sessions").mkdir(parents=True)
+    (home / "config.json").write_text("{}")
+    ours = [f"history-limits-2027010{i}T000000" for i in range(1, 5)]
     for name in ours:
-        (tmp / "bk" / name).mkdir(parents=True)
-    assert run("apply").returncode == 0
-    left = {d.name for d in (tmp / "bk").iterdir()}
-    new = left - set(ours)
-    assert len(new) == 1 and (tmp / "bk" / new.pop() / "config.json").exists()
-    assert left & set(ours) == {ours[0], *ours[2:]}
+        (bk / name).mkdir(parents=True)
+    monkeypatch.setattr(tool, "HOME", home)
+    monkeypatch.setattr(tool, "BACKUPS", bk)
+    made = []
+    for hour, left_of_ours in ((4, {0, 2, 3}), (3, {0, 3}), (2, {0}), (1, {0})):       # the clock goes back again each time
+        name = f"history-limits-20261228T0{hour}0000"
+        monkeypatch.setattr(tool.time, "strftime", lambda _, name=name: name)
+        made.append(tool.backup().name)
+        assert {d.name for d in bk.iterdir()} == {*(ours[i] for i in left_of_ours), *made[-3:]}
