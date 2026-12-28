@@ -83,3 +83,47 @@ def test_a_bot_that_does_not_come_back_gets_its_config_back(bot):
     assert r.returncode == 1 and "healthy again" in r.stdout
     assert (home / "config.json").read_bytes() == before
     assert (tmp / "calls").read_text().count("--user restart moeka.service") == 2
+
+
+def test_a_restart_that_fails_gets_the_config_back(bot):
+    run, home, tmp = bot
+    before = (home / "config.json").read_bytes()
+    (tmp / "bin/systemctl").write_text(f"#!/bin/sh\n[ -e {tmp}/once ] && exit 0\ntouch {tmp}/once\necho no such unit >&2\nexit 1\n")
+    r = run("apply")
+    assert r.returncode == 1 and "no such unit" in r.stdout and "healthy again" in r.stdout and "Traceback" not in r.stderr
+    assert (home / "config.json").read_bytes() == before
+
+
+def test_a_restart_that_never_works_says_so(bot):
+    run, home, tmp = bot
+    before = (home / "config.json").read_bytes()
+    (tmp / "bin/systemctl").write_text("#!/bin/sh\nexit 1\n")
+    r = run("apply")
+    assert r.returncode == 1 and "STILL DOWN" in r.stdout and (home / "config.json").read_bytes() == before
+
+
+def test_code_that_does_not_merge_leaves_the_checkout_and_config_alone(bot):
+    run, home, tmp = bot
+    before = (home / "config.json").read_bytes()
+    (tmp / "bin/git").unlink()      # the real git, on a repo where both sides changed the same line
+
+    def git(*a):
+        ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        return subprocess.run(["git", *ident, *a], cwd=tmp / "repo", check=True, capture_output=True, text=True).stdout
+
+    (tmp / "repo").mkdir()
+    git("init", "-q", "-b", "main")
+    for branch, text in (("main", "base"), ("fix-idle-compaction", "theirs"), ("main", "ours")):
+        if text == "theirs":
+            git("checkout", "-qb", branch)
+        elif text == "ours":
+            git("checkout", "-q", "main")
+        (tmp / "repo/f").write_text(text + "\n")
+        git("add", "f")
+        git("commit", "-qm", text)
+    git("remote", "add", "origin", str(tmp / "repo"))
+    head = git("rev-parse", "HEAD")
+    r = run("apply")
+    assert r.returncode != 0 and "nothing was changed" in r.stderr and "Traceback" not in r.stderr
+    assert git("rev-parse", "HEAD") == head and git("status", "--porcelain") == "" and (home / "config.json").read_bytes() == before
+    assert not (tmp / "calls").exists()

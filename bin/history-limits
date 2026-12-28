@@ -71,10 +71,29 @@ def healthy(tries=int(os.environ.get("MOEKA_TRIES", "45"))):
     return False
 
 
+def comes_back():
+    """Restart the bot; False when systemctl refuses or the bot does not answer."""
+    try:
+        run("systemctl", "--user", "restart", UNIT)
+    except subprocess.CalledProcessError as e:
+        print("the restart failed:", (e.stderr or "").strip()[:300] or f"exit {e.returncode}")
+        return False
+    return healthy()
+
+
 def undo(dest):
     write(HOME / "config.json", (pathlib.Path(dest) / "config.json").read_text())
-    run("systemctl", "--user", "restart", UNIT)
-    return healthy()
+    return comes_back()
+
+
+def take_code():
+    """Merge the tested code, or leave the checkout exactly as it was and say why."""
+    try:
+        run("git", "-C", str(REPO), "fetch", "-q", "origin")
+        run("git", "-C", str(REPO), "merge-tree", "--write-tree", "HEAD", BRANCH)   # a conflict shows here, outside the checkout
+        run("git", "-C", str(REPO), "merge", "--no-edit", BRANCH)                    # refuses by itself over unsaved changes
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"the code could not be taken, nothing was changed: {(e.stderr or e.stdout or '').strip()[:400]}")
 
 
 def main(argv):
@@ -92,11 +111,9 @@ def main(argv):
         return 2
     dest = backup()
     print("backup:", dest)
-    run("git", "-C", str(REPO), "fetch", "-q", "origin")
-    run("git", "-C", str(REPO), "merge", "--no-edit", BRANCH)
+    take_code()
     write(HOME / "config.json", json.dumps(limited(json.loads((HOME / "config.json").read_text())), indent=2, ensure_ascii=False) + "\n")
-    run("systemctl", "--user", "restart", UNIT)
-    if healthy():
+    if comes_back():
         print("done, the bot answers. Undo:", sys.argv[0], "undo", dest)
         return 0
     print("the bot did not come back; undoing.", "It is healthy again." if undo(dest) else "STILL DOWN: look at it now.")
