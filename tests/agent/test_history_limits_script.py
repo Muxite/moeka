@@ -193,26 +193,35 @@ def test_the_backup_has_the_memory_and_only_our_old_copies_go(real):
     ours = [f"history-limits-2026010{i}T000000" for i in range(1, 5)]
     for name in [*ours, "history-limits-by-hand", "other"]:
         (tmp / "bk" / name).mkdir(parents=True)
+    for i, name in enumerate(ours, 1):
+        (tmp / "bk" / name / "count").write_text(str(i))
     assert run("apply").returncode == 0
     left = {d.name for d in (tmp / "bk").iterdir()}
     assert {"history-limits-by-hand", "other", ours[0], *ours[2:]} < left and ours[1] not in left and len(left) == 6
     assert (max(d for d in (tmp / "bk").iterdir() if d.name.startswith("history-limits-2")) / "memory/MEMORY.md").read_text() == "remember"
 
 
-def test_after_the_clock_went_back_the_oldest_and_the_last_ones_made_stay(tmp_path, monkeypatch):
+@pytest.mark.parametrize("counted", [True, False], ids=["counted", "made before backups were counted"])
+def test_after_the_clock_went_back_the_first_and_the_last_ones_made_stay(tmp_path, monkeypatch, counted):
     tool = types.ModuleType("history_limits")
     exec(compile(SCRIPT.read_text(), str(SCRIPT), "exec"), tool.__dict__)
     home, bk = tmp_path / "home", tmp_path / "bk"
     (home / "sessions").mkdir(parents=True)
     (home / "config.json").write_text("{}")
-    ours = [f"history-limits-2027010{i}T000000" for i in range(1, 5)]
-    for name in ours:
+    # in the order they were made; the clock went back before the last one
+    ours = ["history-limits-20270101T000000", "history-limits-20270102T000000", "history-limits-20261228T010000"]
+    for i, name in enumerate(ours, 1):
         (bk / name).mkdir(parents=True)
+        if counted:
+            (bk / name / "count").write_text(str(i))
     monkeypatch.setattr(tool, "HOME", home)
     monkeypatch.setattr(tool, "BACKUPS", bk)
     made = []
-    for hour, left_of_ours in ((4, {0, 2, 3}), (3, {0, 3}), (2, {0}), (1, {0})):       # the clock goes back again each time
-        name = f"history-limits-20261228T0{hour}0000"
-        monkeypatch.setattr(tool.time, "strftime", lambda _, name=name: name)
+    for day in (27, 26, 25, 24, 23):       # and again each time
+        monkeypatch.setattr(tool.time, "strftime", lambda _, day=day: f"history-limits-202612{day}T000000")
         made.append(tool.backup().name)
-        assert {d.name for d in bk.iterdir()} == {*(ours[i] for i in left_of_ours), *made[-3:]}
+        left = {d.name for d in bk.iterdir()}
+        if counted:
+            assert left == {ours[0], *[*ours, *made][-3:]}
+        else:
+            assert left == {*ours, made[0], *made[-3:]}

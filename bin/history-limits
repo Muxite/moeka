@@ -11,7 +11,7 @@ a summary fails. All compaction shares that code, so it also acts with the limit
 
 If the bot is not healthy after the restart, apply undoes itself: config and code go back, then a second restart.
 The backup holds config.json (it has keys in it), every sessions.db and the memory folder. Nothing else. It lies in a
-private folder outside git; the oldest and the newest three stay, the others that this tool made are removed.
+private folder outside git; the first and the last three stay, the others that this tool made and counted are removed.
 """
 import json
 import os
@@ -72,10 +72,11 @@ def backup():
             src.backup(out)
             if out.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 sys.exit("the chat backup is damaged; nothing was changed")
-    # Counted, not dated: the clock may have gone back. The oldest shows the bot before this tool ever ran.
+    # Counted, not dated: the clock may have gone back. The first shows the bot before this tool ever ran, and one without a
+    # count could be that first one, so it always stays.
     mine = [d for d in BACKUPS.iterdir() if MADE_HERE.fullmatch(d.name) and d.is_dir() and not d.is_symlink()]
     (dest / "count").write_text(str(1 + max(count(d) for d in mine)))
-    for old in sorted(mine, key=lambda d: (count(d), d.name))[1:-KEEP]:
+    for old in sorted(filter(count, mine), key=count)[1:-KEEP]:
         shutil.rmtree(old)
     return dest
 
